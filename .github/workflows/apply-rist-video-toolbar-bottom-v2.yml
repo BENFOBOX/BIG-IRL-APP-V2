@@ -1,0 +1,226 @@
+name: Patch RIST Video and Bottom StreamBox Toolbar V2
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check out RIST feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/srtla-rist-ab-test
+          fetch-depth: 0
+
+      - name: Apply robust source patch
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path("app/src/main/java/uk/co/bigirl/sender")
+          muxer_path = root / "MpegTsMuxer.kt"
+          activity_path = root / "StreamBoxActivity.kt"
+
+          for path in (muxer_path, activity_path):
+              if not path.is_file():
+                  raise SystemExit(f"Missing required source file: {path}")
+
+          # Replace the complete sendVideo/sendAudio/heapCopy region by function boundaries.
+          muxer = muxer_path.read_text(encoding="utf-8")
+          start = muxer.find("    fun sendVideo(")
+          end = muxer.find("    private fun sendPackets(")
+
+          if start < 0 or end < 0 or end <= start:
+              raise SystemExit(
+                  "Could not locate sendVideo through sendPackets region"
+              )
+
+          replacement = '''    fun sendVideo(
+              data: ByteBuffer,
+              info: MediaFrame.Info,
+          ) = synchronized(lock) {
+              runBlocking {
+                  videoPacket.createAndSendPacket(
+                      MediaFrame(
+                          data.duplicate(),
+                          info,
+                          MediaFrame.Type.VIDEO,
+                      ),
+                  ) { packets ->
+                      sendPackets(packets)
+                  }
+              }
+          }
+
+              fun sendAudio(
+                  data: ByteBuffer,
+                  info: MediaFrame.Info,
+              ) = synchronized(lock) {
+                  runBlocking {
+                      audioPacket.createAndSendPacket(
+                          MediaFrame(
+                              data.duplicate(),
+                              info,
+                              MediaFrame.Type.AUDIO,
+                          ),
+                      ) { packets ->
+                          sendPackets(packets)
+                      }
+                  }
+              }
+
+          '''.replace("\n          ", "\n")
+
+          muxer = muxer[:start] + replacement + muxer[end:]
+          muxer_path.write_text(muxer, encoding="utf-8")
+
+          # Move the StreamBox toolbar below the WebView using the exact semantic block,
+          # while allowing arbitrary whitespace and prior formatting.
+          activity = activity_path.read_text(encoding="utf-8")
+
+          if "insets.systemWindowInsetBottom" not in activity:
+              layout_pattern = re.compile(
+                  r'''\s*container\.addView\(\s*
+                      createToolbar\(\),\s*
+                      LinearLayout\.LayoutParams\(\s*
+                          ViewGroup\.LayoutParams\.MATCH_PARENT,\s*
+                          ViewGroup\.LayoutParams\.WRAP_CONTENT,\s*
+                      \),\s*
+                  \)\s*
+                  container\.addView\(\s*
+                      webView,\s*
+                      LinearLayout\.LayoutParams\(\s*
+                          ViewGroup\.LayoutParams\.MATCH_PARENT,\s*
+                          0,\s*
+                          1f,\s*
+                      \),\s*
+                  \)''',
+                  re.VERBOSE,
+              )
+
+              match = layout_pattern.search(activity)
+              if match is None:
+                  raise SystemExit(
+                      "Could not locate the StreamBox toolbar/WebView layout block"
+                  )
+
+              new_layout = '''
+                  val toolbar = createToolbar()
+
+                  toolbar.setOnApplyWindowInsetsListener { view, insets ->
+                      view.setPadding(
+                          8,
+                          8,
+                          8,
+                          8 + insets.systemWindowInsetBottom,
+                      )
+                      insets
+                  }
+
+                  container.addView(
+                      webView,
+                      LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT,
+                          0,
+                          1f,
+                      ),
+                  )
+
+                  container.addView(
+                      toolbar,
+                      LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT,
+                          ViewGroup.LayoutParams.WRAP_CONTENT,
+                      ),
+                  )'''.replace("\n              ", "\n")
+
+              activity = (
+                  activity[:match.start()]
+                  + new_layout
+                  + activity[match.end():]
+              )
+
+          activity_path.write_text(activity, encoding="utf-8")
+
+          print("RIST video ByteBuffer patch applied")
+          print("StreamBox toolbar moved below the WebView")
+          PY
+
+      - name: Verify source patch
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          muxer="app/src/main/java/uk/co/bigirl/sender/MpegTsMuxer.kt"
+          activity="app/src/main/java/uk/co/bigirl/sender/StreamBoxActivity.kt"
+
+          video_duplicates="$(grep -Fc 'data.duplicate()' "$muxer")"
+          [ "$video_duplicates" -eq 2 ] || {
+            echo "Expected 2 data.duplicate() calls, found $video_duplicates"
+            exit 1
+          }
+
+          if grep -Fq 'private fun heapCopy(' "$muxer"; then
+            echo "Obsolete heapCopy function remains"
+            exit 1
+          fi
+
+          grep -F 'MediaFrame.Type.VIDEO' "$muxer"
+          grep -F 'MediaFrame.Type.AUDIO' "$muxer"
+          grep -F 'val toolbar = createToolbar()' "$activity"
+          grep -F 'insets.systemWindowInsetBottom' "$activity"
+
+          python3 <<'PY'
+          from pathlib import Path
+
+          text = Path(
+              "app/src/main/java/uk/co/bigirl/sender/StreamBoxActivity.kt"
+          ).read_text()
+
+          webview = text.find("container.addView(\n            webView,")
+          toolbar = text.find("container.addView(\n            toolbar,")
+
+          if webview < 0 or toolbar < 0:
+              raise SystemExit("Could not verify both addView blocks")
+
+          if webview >= toolbar:
+              raise SystemExit("Toolbar is not below the WebView")
+
+          print("Toolbar order verified: WebView first, toolbar second")
+          PY
+
+          echo "Source verification passed"
+
+      - name: Commit and push patch
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add \
+            app/src/main/java/uk/co/bigirl/sender/MpegTsMuxer.kt \
+            app/src/main/java/uk/co/bigirl/sender/StreamBoxActivity.kt
+
+          if git diff --cached --quiet; then
+            echo "Patch is already present"
+          else
+            git commit -m "Fix RIST video frame range and move StreamBox toolbar"
+            git push origin HEAD:feature/srtla-rist-ab-test
+          fi
+
+      - name: Next step
+        shell: bash
+        run: |
+          echo "Patch committed to feature/srtla-rist-ab-test."
+          echo "Run Build BIG IRL APP V2 manually on feature/srtla-rist-ab-test."
