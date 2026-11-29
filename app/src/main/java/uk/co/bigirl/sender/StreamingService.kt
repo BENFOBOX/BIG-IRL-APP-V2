@@ -25,6 +25,11 @@ import com.pedro.encoder.utils.gl.AspectRatioMode
 import com.pedro.library.base.StreamBase
 import com.pedro.library.generic.GenericStream
 import java.net.Inet4Address
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.CopyOnWriteArraySet
 
 class StreamingService : Service(), ConnectChecker {
@@ -111,6 +116,11 @@ class StreamingService : Service(), ConnectChecker {
         private const val NOTIFICATION_ID = 1001
         private const val SRTLA_POLL_INTERVAL_MS = 500L
         private const val SRTLA_LINK_TIMEOUT_MS = 15_000L
+        private const val STREAMBOX_SESSION_BASE_URL =
+            "http://100.68.249.56:8082/session"
+        private const val STREAMBOX_CONNECT_TIMEOUT_MS = 2_000
+        private const val STREAMBOX_READ_TIMEOUT_MS = 2_000
+        private const val STREAMBOX_CONTROL_WAIT_MS = 3_000L
         const val ACTION_KILL_STREAM = "uk.co.bigirl.sender.KILL_STREAM"
 
         private val RETRY_DELAYS_MS =
@@ -378,6 +388,68 @@ class StreamingService : Service(), ConnectChecker {
     }
 
     fun ristDiagnosticReport(): String = RistDiagnostics.report(this, state)
+
+    private fun usesRistSessionControl(
+        mode: TransportMode,
+    ): Boolean =
+        mode == TransportMode.RIST ||
+            mode == TransportMode.RIST_MULTIPATH
+
+    private fun sendStreamBoxSessionCommand(
+        command: String,
+    ): Boolean {
+        val completed = CountDownLatch(1)
+        val successful = AtomicBoolean(false)
+
+        Thread {
+            try {
+                val connection = (
+                    URL(
+                        "$STREAMBOX_SESSION_BASE_URL/$command"
+                    ).openConnection() as HttpURLConnection
+                ).apply {
+                    connectTimeout = STREAMBOX_CONNECT_TIMEOUT_MS
+                    readTimeout = STREAMBOX_READ_TIMEOUT_MS
+                    requestMethod = "POST"
+                    useCaches = false
+                    doInput = true
+                    setRequestProperty("Accept", "application/json")
+                }
+
+                try {
+                    successful.set(connection.responseCode in 200..299)
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (error: Throwable) {
+                Log.e(
+                    TAG,
+                    "StreamBox session $command failed",
+                    error,
+                )
+                RistDiagnostics.append(
+                    this,
+                    "StreamBox session $command failed | " +
+                        (error.message ?: error.javaClass.simpleName),
+                )
+            } finally {
+                completed.countDown()
+            }
+        }.apply {
+            name = "StreamBox-session-$command"
+            isDaemon = true
+            start()
+        }
+
+        val finished = runCatching {
+            completed.await(
+                STREAMBOX_CONTROL_WAIT_MS,
+                TimeUnit.MILLISECONDS,
+            )
+        }.getOrDefault(false)
+
+        return finished && successful.get()
+    }
 
     fun prepareAndAttachPreview(
         surfaceView: SurfaceView,
@@ -823,6 +895,20 @@ class StreamingService : Service(), ConnectChecker {
         retryIndex = 0
 
         if (!holdNetworksWhileStreaming(mode)) return false
+
+        if (
+            usesRistSessionControl(mode) &&
+            !sendStreamBoxSessionCommand("start")
+        ) {
+            releaseCellularHold()
+            releaseWifiHold()
+            updateMessage(
+                "StreamBox recording control unavailable. " +
+                    "Turn on Tailscale and retry.",
+            )
+            return false
+        }
+
         state = state.copy(
             transportMode = mode,
             endpoint = clean,
@@ -1057,6 +1143,10 @@ class StreamingService : Service(), ConnectChecker {
     }
 
     fun stopStream() {
+        val finaliseRistRecording =
+            state.wantsStreaming &&
+                usesRistSessionControl(state.transportMode)
+
         userStopping = true
 
         cancelRetry()
@@ -1090,8 +1180,16 @@ class StreamingService : Service(), ConnectChecker {
             isStreaming = false,
         )
 
+        val recordingFinalised =
+            !finaliseRistRecording ||
+                sendStreamBoxSessionCommand("stop")
+
         updateMessage(
-            "Stream stopped",
+            if (recordingFinalised) {
+                "Stream stopped | recording finalised"
+            } else {
+                "Stream stopped | recording finalise request failed"
+            },
         )
     }
 

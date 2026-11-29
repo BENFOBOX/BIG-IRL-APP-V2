@@ -31,14 +31,14 @@ enum class TransportMode(
     RIST(
         label = "RIST",
         scheme = "rist",
-        defaultEndpoint = "rist://145.40.153.191:11000",
+        defaultEndpoint = "rist://100.68.249.56:11000",
         destinationLabel = "RIST destination",
         destinationHelp = "StreamBox RIST receiver on UDP 11000.",
     ),
     RIST_MULTIPATH(
         label = "RIST Main | Wi-Fi + SIM",
         scheme = "rist",
-        defaultEndpoint = "rist://145.40.153.191:11000",
+        defaultEndpoint = "rist://100.68.249.56:11000",
         destinationLabel = "RIST multipath destination",
         destinationHelp = "RIST Main load-balances across Wi-Fi and SIM; receiver must merge both paths. StreamBox support is unverified.",
     ),
