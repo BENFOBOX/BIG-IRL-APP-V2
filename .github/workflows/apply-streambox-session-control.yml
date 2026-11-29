@@ -1,0 +1,1071 @@
+name: Apply StreamBox Session Control and Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch-and-build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check out app branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/srtla-rist-ab-test
+          fetch-depth: 0
+
+      - name: Patch StreamBox session control
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 <<'PY'
+          from pathlib import Path
+
+          package = Path(
+              "app/src/main/java/uk/co/bigirl/sender"
+          )
+
+          service_file = package / "StreamingService.kt"
+          activity_file = package / "StreamBoxActivity.kt"
+
+          for required in [
+              service_file,
+              activity_file,
+          ]:
+              if not required.exists():
+                  raise SystemExit(
+                      f"Missing required file: {required}"
+                  )
+
+          # ----------------------------------------
+          # StreamingService imports
+          # ----------------------------------------
+
+          text = service_file.read_text()
+
+          import_marker = (
+              "import java.net.Inet4Address\n"
+          )
+
+          required_imports = [
+              "import java.net.HttpURLConnection",
+              "import java.net.URL",
+              "import java.util.concurrent.CountDownLatch",
+              "import java.util.concurrent.TimeUnit",
+              "import java.util.concurrent.atomic.AtomicBoolean",
+          ]
+
+          missing_imports = [
+              line
+              for line in required_imports
+              if line not in text
+          ]
+
+          if missing_imports:
+              if import_marker not in text:
+                  raise SystemExit(
+                      "Could not find Inet4Address import "
+                      "in StreamingService.kt"
+                  )
+
+              addition = (
+                  import_marker
+                  + "\n".join(missing_imports)
+                  + "\n"
+              )
+
+              text = text.replace(
+                  import_marker,
+                  addition,
+                  1,
+              )
+
+          # ----------------------------------------
+          # StreamingService constants
+          # ----------------------------------------
+
+          constants_marker = """        private const val SRTLA_LINK_TIMEOUT_MS = 15_000L
+          """
+
+          constants_addition = """        private const val SRTLA_LINK_TIMEOUT_MS = 15_000L
+                  private const val STREAMBOX_SESSION_BASE_URL =
+                      "http://100.68.249.56:8082/session"
+                  private const val STREAMBOX_CONNECT_TIMEOUT_MS = 2_000
+                  private const val STREAMBOX_READ_TIMEOUT_MS = 2_000
+                  private const val STREAMBOX_CONTROL_WAIT_MS = 3_000L
+          """
+
+          if "STREAMBOX_SESSION_BASE_URL" not in text:
+              if constants_marker not in text:
+                  raise SystemExit(
+                      "Could not find StreamingService "
+                      "companion constants marker"
+                  )
+
+              text = text.replace(
+                  constants_marker,
+                  constants_addition,
+                  1,
+              )
+
+          # ----------------------------------------
+          # StreamBox session-control helper
+          # ----------------------------------------
+
+          helper_marker = """    fun ristDiagnosticReport(): String = RistDiagnostics.report(this, state)
+
+          """
+
+          helper = """    fun ristDiagnosticReport(): String = RistDiagnostics.report(this, state)
+
+              private fun usesRistSessionControl(
+                  mode: TransportMode,
+              ): Boolean {
+                  return mode == TransportMode.RIST ||
+                      mode == TransportMode.RIST_MULTIPATH
+              }
+
+              private fun sendStreamBoxSessionCommand(
+                  command: String,
+              ): Boolean {
+                  val completed = CountDownLatch(1)
+                  val successful =
+                      AtomicBoolean(false)
+
+                  Thread {
+                      try {
+                          val connection = (
+                              URL(
+                                  "$STREAMBOX_SESSION_BASE_URL/$command"
+                              ).openConnection()
+                              as HttpURLConnection
+                          ).apply {
+                              connectTimeout =
+                                  STREAMBOX_CONNECT_TIMEOUT_MS
+
+                              readTimeout =
+                                  STREAMBOX_READ_TIMEOUT_MS
+
+                              requestMethod = "POST"
+                              useCaches = false
+                              doInput = true
+                              setRequestProperty(
+                                  "Accept",
+                                  "application/json",
+                              )
+                          }
+
+                          try {
+                              successful.set(
+                                  connection.responseCode
+                                      in 200..299
+                              )
+                          } finally {
+                              connection.disconnect()
+                          }
+                      } catch (error: Throwable) {
+                          Log.e(
+                              TAG,
+                              "StreamBox session $command failed",
+                              error,
+                          )
+
+                          if (
+                              state.transportMode ==
+                              TransportMode.RIST ||
+                              state.transportMode ==
+                              TransportMode.RIST_MULTIPATH
+                          ) {
+                              RistDiagnostics.append(
+                                  this,
+                                  "StreamBox session $command failed | " +
+                                      (
+                                          error.message
+                                              ?: error.javaClass.simpleName
+                                      ),
+                              )
+                          }
+                      } finally {
+                          completed.countDown()
+                      }
+                  }.apply {
+                      name =
+                          "StreamBox-session-$command"
+                      isDaemon = true
+                      start()
+                  }
+
+                  val finished = runCatching {
+                      completed.await(
+                          STREAMBOX_CONTROL_WAIT_MS,
+                          TimeUnit.MILLISECONDS,
+                      )
+                  }.getOrDefault(false)
+
+                  return finished && successful.get()
+              }
+
+          """
+
+          if (
+              "private fun sendStreamBoxSessionCommand("
+              not in text
+          ):
+              if helper_marker not in text:
+                  raise SystemExit(
+                      "Could not find ristDiagnosticReport "
+                      "in StreamingService.kt"
+                  )
+
+              text = text.replace(
+                  helper_marker,
+                  helper,
+                  1,
+              )
+
+          # ----------------------------------------
+          # Arm recording from app Start
+          # ----------------------------------------
+
+          start_marker = """        userStopping = false
+                  retryIndex = 0
+                  if (!holdNetworksWhileStreaming(mode)) return false
+                  state = state.copy(
+          """
+
+          start_replacement = """        userStopping = false
+                  retryIndex = 0
+
+                  if (!holdNetworksWhileStreaming(mode)) {
+                      return false
+                  }
+
+                  if (
+                      usesRistSessionControl(mode) &&
+                      !sendStreamBoxSessionCommand("start")
+                  ) {
+                      releaseCellularHold()
+                      releaseWifiHold()
+
+                      updateMessage(
+                          "StreamBox recording control unavailable. " +
+                              "Check Tailscale and retry."
+                      )
+
+                      return false
+                  }
+
+                  state = state.copy(
+          """
+
+          if (
+              'sendStreamBoxSessionCommand("start")'
+              not in text
+          ):
+              if start_marker not in text:
+                  raise SystemExit(
+                      "Could not find startTransport "
+                      "network-hold block"
+                  )
+
+              text = text.replace(
+                  start_marker,
+                  start_replacement,
+                  1,
+              )
+
+          # ----------------------------------------
+          # Finalise recording from app Stop
+          # ----------------------------------------
+
+          stop_signature = """    fun stopStream() {
+                  userStopping = true
+          """
+
+          stop_signature_replacement = """    fun stopStream() {
+                  val shouldFinaliseRistRecording =
+                      state.wantsStreaming &&
+                      usesRistSessionControl(
+                          state.transportMode
+                      )
+
+                  userStopping = true
+          """
+
+          if "shouldFinaliseRistRecording" not in text:
+              if stop_signature not in text:
+                  raise SystemExit(
+                      "Could not find stopStream function"
+                  )
+
+              text = text.replace(
+                  stop_signature,
+                  stop_signature_replacement,
+                  1,
+              )
+
+          stop_message = """        updateMessage(
+                      "Stream stopped",
+                  )
+              }
+          """
+
+          stop_message_replacement = """        val recordingFinalised =
+                      !shouldFinaliseRistRecording ||
+                      sendStreamBoxSessionCommand("stop")
+
+                  updateMessage(
+                      if (recordingFinalised) {
+                          "Stream stopped | recording finalised"
+                      } else {
+                          "Stream stopped | recording finalise request failed"
+                      },
+                  )
+              }
+          """
+
+          if (
+              '"Stream stopped | recording finalised"'
+              not in text
+          ):
+              if stop_message not in text:
+                  raise SystemExit(
+                      "Could not find stopStream completion message"
+                  )
+
+              text = text.replace(
+                  stop_message,
+                  stop_message_replacement,
+                  1,
+              )
+
+          # ----------------------------------------
+          # Emergency service-destruction fallback
+          # ----------------------------------------
+
+          destroy_marker = """    override fun onDestroy() {
+                  userStopping = true
+          """
+
+          destroy_replacement = """    override fun onDestroy() {
+                  val shouldFinaliseRistRecording =
+                      state.wantsStreaming &&
+                      usesRistSessionControl(
+                          state.transportMode
+                      )
+
+                  userStopping = true
+          """
+
+          if (
+              "override fun onDestroy() {\n"
+              "        val shouldFinaliseRistRecording"
+              not in text
+          ):
+              if destroy_marker not in text:
+                  raise SystemExit(
+                      "Could not find StreamingService onDestroy"
+                  )
+
+              text = text.replace(
+                  destroy_marker,
+                  destroy_replacement,
+                  1,
+              )
+
+          destroy_end = """        wakeLock = null
+                  super.onDestroy()
+              }
+          """
+
+          destroy_end_replacement = """        wakeLock = null
+
+                  if (shouldFinaliseRistRecording) {
+                      sendStreamBoxSessionCommand("stop")
+                  }
+
+                  super.onDestroy()
+              }
+          """
+
+          if (
+              "if (shouldFinaliseRistRecording) {\n"
+              '            sendStreamBoxSessionCommand("stop")'
+              not in text
+          ):
+              if destroy_end not in text:
+                  raise SystemExit(
+                      "Could not find end of "
+                      "StreamingService onDestroy"
+                  )
+
+              text = text.replace(
+                  destroy_end,
+                  destroy_end_replacement,
+                  1,
+              )
+
+          service_file.write_text(text)
+
+          # ----------------------------------------
+          # Correct known old RIST defaults
+          # ----------------------------------------
+
+          old_rist_endpoints = [
+              "rist://145.40.153.191:11000",
+              "rist://192.168.1.27:11000",
+          ]
+
+          corrected_files = []
+
+          for kotlin_file in package.glob("*.kt"):
+              kotlin_text = kotlin_file.read_text()
+              original = kotlin_text
+
+              for old_endpoint in old_rist_endpoints:
+                  kotlin_text = kotlin_text.replace(
+                      old_endpoint,
+                      "rist://100.68.249.56:11000",
+                  )
+
+              if kotlin_text != original:
+                  kotlin_file.write_text(kotlin_text)
+                  corrected_files.append(
+                      kotlin_file.name
+                  )
+
+          if corrected_files:
+              print(
+                  "Corrected RIST endpoint in: "
+                  + ", ".join(corrected_files)
+              )
+
+          # ----------------------------------------
+          # Native StreamBox controls
+          # ----------------------------------------
+
+          activity_file.write_text(
+              r'''package uk.co.bigirl.sender
+
+          import android.app.AlertDialog
+          import android.content.Intent
+          import android.graphics.Color
+          import android.net.Uri
+          import android.os.Bundle
+          import android.view.ViewGroup
+          import android.webkit.HttpAuthHandler
+          import android.webkit.WebResourceError
+          import android.webkit.WebResourceRequest
+          import android.webkit.WebSettings
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import android.widget.Button
+          import android.widget.EditText
+          import android.widget.LinearLayout
+          import android.widget.Toast
+          import androidx.activity.ComponentActivity
+
+          class StreamBoxActivity : ComponentActivity() {
+
+              private lateinit var webView: WebView
+
+              override fun onCreate(
+                  savedInstanceState: Bundle?,
+              ) {
+                  super.onCreate(savedInstanceState)
+
+                  title = "StreamBox"
+
+                  val container =
+                      LinearLayout(this).apply {
+                          orientation =
+                              LinearLayout.VERTICAL
+
+                          setBackgroundColor(
+                              Color.BLACK
+                          )
+                      }
+
+                  val toolbar =
+                      createToolbar()
+
+                  webView =
+                      WebView(this).apply {
+                          setBackgroundColor(
+                              Color.BLACK
+                          )
+
+                          settings.javaScriptEnabled =
+                              true
+
+                          settings.domStorageEnabled =
+                              true
+
+                          settings.mediaPlaybackRequiresUserGesture =
+                              true
+
+                          settings.allowFileAccess =
+                              false
+
+                          settings.allowContentAccess =
+                              false
+
+                          settings.cacheMode =
+                              WebSettings.LOAD_NO_CACHE
+
+                          webViewClient =
+                              createStreamBoxClient()
+                      }
+
+                  container.addView(
+                      toolbar,
+                      LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT,
+                          ViewGroup.LayoutParams.WRAP_CONTENT,
+                      ),
+                  )
+
+                  container.addView(
+                      webView,
+                      LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT,
+                          0,
+                          1f,
+                      ),
+                  )
+
+                  setContentView(container)
+
+                  loadRecordings()
+              }
+
+              private fun createToolbar():
+                  LinearLayout {
+                  return LinearLayout(this).apply {
+                      orientation =
+                          LinearLayout.HORIZONTAL
+
+                      setPadding(
+                          8,
+                          8,
+                          8,
+                          8,
+                      )
+
+                      setBackgroundColor(
+                          Color.rgb(
+                              16,
+                              29,
+                              43,
+                          )
+                      )
+
+                      addView(
+                          toolbarButton(
+                              "BACK TO APP"
+                          ) {
+                              finish()
+                          }
+                      )
+
+                      addView(
+                          toolbarButton(
+                              "REFRESH"
+                          ) {
+                              webView.clearCache(true)
+                              loadRecordings()
+                          }
+                      )
+
+                      addView(
+                          toolbarButton(
+                              "MONITOR"
+                          ) {
+                              webView.clearCache(true)
+                              webView.webViewClient =
+                                  createStreamBoxClient()
+
+                              webView.loadUrl(
+                                  "$STREAMBOX_MONITOR_URL" +
+                                      "?refresh=" +
+                                      System.currentTimeMillis()
+                              )
+                          }
+                      )
+                  }
+              }
+
+              private fun toolbarButton(
+                  label: String,
+                  action: () -> Unit,
+              ): Button {
+                  return Button(this).apply {
+                      text = label
+
+                      setOnClickListener {
+                          action()
+                      }
+
+                      layoutParams =
+                          LinearLayout.LayoutParams(
+                              0,
+                              ViewGroup.LayoutParams.WRAP_CONTENT,
+                              1f,
+                          ).apply {
+                              marginEnd = 4
+                          }
+                  }
+              }
+
+              private fun loadRecordings() {
+                  webView.webViewClient =
+                      createStreamBoxClient()
+
+                  webView.loadUrl(
+                      "$STREAMBOX_URL" +
+                          "?refresh=" +
+                          System.currentTimeMillis()
+                  )
+              }
+
+              private fun createStreamBoxClient() =
+                  object : WebViewClient() {
+
+                      override fun shouldOverrideUrlLoading(
+                          view: WebView,
+                          request: WebResourceRequest,
+                      ): Boolean {
+                          val scheme =
+                              request.url.scheme
+
+                          if (
+                              scheme == "http" ||
+                              scheme == "https"
+                          ) {
+                              if (
+                                  request.url.host ==
+                                  STREAMBOX_HOST
+                              ) {
+                                  return false
+                              }
+
+                              startActivity(
+                                  Intent(
+                                      Intent.ACTION_VIEW,
+                                      request.url,
+                                  )
+                              )
+
+                              return true
+                          }
+
+                          return false
+                      }
+
+                      override fun onReceivedHttpAuthRequest(
+                          view: WebView,
+                          handler: HttpAuthHandler,
+                          host: String,
+                          realm: String,
+                      ) {
+                          showLogin(handler)
+                      }
+
+                      override fun onReceivedError(
+                          view: WebView,
+                          request: WebResourceRequest,
+                          error: WebResourceError,
+                      ) {
+                          if (request.isForMainFrame) {
+                              showOfflinePage()
+                          }
+                      }
+                  }
+
+              private fun showLogin(
+                  handler: HttpAuthHandler,
+              ) {
+                  val username =
+                      EditText(this).apply {
+                          hint = "Username"
+                      }
+
+                  val password =
+                      EditText(this).apply {
+                          hint = "Password"
+                          inputType =
+                              0x00000081
+                      }
+
+                  val form =
+                      LinearLayout(this).apply {
+                          orientation =
+                              LinearLayout.VERTICAL
+
+                          val padding = (
+                              20 *
+                              resources
+                                  .displayMetrics
+                                  .density
+                          ).toInt()
+
+                          setPadding(
+                              padding,
+                              padding / 2,
+                              padding,
+                              0,
+                          )
+
+                          addView(username)
+                          addView(password)
+                      }
+
+                  AlertDialog.Builder(this)
+                      .setTitle(
+                          "StreamBox sign in"
+                      )
+                      .setMessage(
+                          "Use the same login details " +
+                              "as the recordings website."
+                      )
+                      .setView(form)
+                      .setPositiveButton(
+                          "SIGN IN",
+                      ) { _, _ ->
+                          handler.proceed(
+                              username.text.toString(),
+                              password.text.toString(),
+                          )
+                      }
+                      .setNegativeButton(
+                          "CANCEL",
+                      ) { _, _ ->
+                          handler.cancel()
+                      }
+                      .setOnCancelListener {
+                          handler.cancel()
+                      }
+                      .show()
+              }
+
+              private fun showOfflinePage() {
+                  val html = """
+                      <html>
+                      <body style="
+                          background:#071019;
+                          color:white;
+                          font-family:sans-serif;
+                          padding:24px;
+                      ">
+                      <h2>StreamBox unavailable</h2>
+                      <p>
+                          Turn on Tailscale on this phone,
+                          then retry.
+                      </p>
+                      <button
+                          style="padding:14px;margin:6px"
+                          onclick="location.href='retry:'"
+                      >
+                          RETRY
+                      </button>
+                      <button
+                          style="padding:14px;margin:6px"
+                          onclick="location.href='tailscale:'"
+                      >
+                          OPEN TAILSCALE
+                      </button>
+                      <button
+                          style="padding:14px;margin:6px"
+                          onclick="location.href='browser:'"
+                      >
+                          OPEN IN BROWSER
+                      </button>
+                      </body>
+                      </html>
+                  """.trimIndent()
+
+                  webView.webViewClient =
+                      object : WebViewClient() {
+
+                          override fun shouldOverrideUrlLoading(
+                              view: WebView,
+                              request: WebResourceRequest,
+                          ): Boolean {
+                              when (
+                                  request.url.scheme
+                              ) {
+                                  "retry" -> {
+                                      loadRecordings()
+                                  }
+
+                                  "tailscale" -> {
+                                      openTailscale()
+                                  }
+
+                                  "browser" -> {
+                                      startActivity(
+                                          Intent(
+                                              Intent.ACTION_VIEW,
+                                              Uri.parse(
+                                                  STREAMBOX_URL
+                                              ),
+                                          )
+                                      )
+                                  }
+                              }
+
+                              return true
+                          }
+                      }
+
+                  webView.loadDataWithBaseURL(
+                      null,
+                      html,
+                      "text/html",
+                      "UTF-8",
+                      null,
+                  )
+              }
+
+              private fun openTailscale() {
+                  val launchIntent =
+                      packageManager
+                          .getLaunchIntentForPackage(
+                              "com.tailscale.ipn"
+                          )
+
+                  if (launchIntent != null) {
+                      startActivity(launchIntent)
+                      return
+                  }
+
+                  Toast.makeText(
+                      this,
+                      "Tailscale is not installed",
+                      Toast.LENGTH_LONG,
+                  ).show()
+
+                  startActivity(
+                      Intent(
+                          Intent.ACTION_VIEW,
+                          Uri.parse(
+                              "https://play.google.com/store/apps/details?id=com.tailscale.ipn"
+                          ),
+                      )
+                  )
+              }
+
+              @Deprecated(
+                  "Deprecated in Java"
+              )
+              override fun onBackPressed() {
+                  if (
+                      ::webView.isInitialized &&
+                      webView.canGoBack()
+                  ) {
+                      webView.goBack()
+                  } else {
+                      finish()
+                  }
+              }
+
+              override fun onDestroy() {
+                  if (::webView.isInitialized) {
+                      webView.stopLoading()
+                      webView.clearHistory()
+                      webView.webViewClient =
+                          WebViewClient()
+
+                      webView.destroy()
+                  }
+
+                  super.onDestroy()
+              }
+
+              private companion object {
+                  const val STREAMBOX_HOST =
+                      "100.68.249.56"
+
+                  const val STREAMBOX_URL =
+                      "http://100.68.249.56/recordings/"
+
+                  const val STREAMBOX_MONITOR_URL =
+                      "http://100.68.249.56/"
+              }
+          }
+          '''.replace("\n          ", "\n").lstrip()
+          )
+
+          print(
+              "StreamBox session-control patch applied"
+          )
+          PY
+
+      - name: Verify source patch
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          service_file="app/src/main/java/uk/co/bigirl/sender/StreamingService.kt"
+          activity_file="app/src/main/java/uk/co/bigirl/sender/StreamBoxActivity.kt"
+
+          failed=0
+
+          check() {
+            description="$1"
+            pattern="$2"
+            file="$3"
+
+            if grep -Fq "$pattern" "$file"; then
+              echo "PASS: $description"
+            else
+              echo "FAIL: $description"
+              echo "Expected: $pattern"
+              echo "File: $file"
+              failed=1
+            fi
+          }
+
+          check \
+            "Start arms StreamBox recording" \
+            'sendStreamBoxSessionCommand("start")' \
+            "$service_file"
+
+          check \
+            "Stop finalises StreamBox recording" \
+            'sendStreamBoxSessionCommand("stop")' \
+            "$service_file"
+
+          check \
+            "Session API uses Tailscale address" \
+            'http://100.68.249.56:8082/session' \
+            "$service_file"
+
+          check \
+            "Native back-to-app button added" \
+            'BACK TO APP' \
+            "$activity_file"
+
+          check \
+            "Native refresh button added" \
+            '"REFRESH"' \
+            "$activity_file"
+
+          check \
+            "Native monitor button added" \
+            '"MONITOR"' \
+            "$activity_file"
+
+          check \
+            "WebView cache disabled" \
+            'WebSettings.LOAD_NO_CACHE' \
+            "$activity_file"
+
+          if grep -RFn \
+            'rist://145.40.153.191:11000' \
+            app/src/main/java \
+            --include='*.kt'
+          then
+            echo "FAIL: Old public RIST endpoint remains."
+            failed=1
+          else
+            echo "PASS: Old public RIST endpoint removed"
+          fi
+
+          if [ "$failed" -ne 0 ]; then
+            echo
+            echo "Source verification failed."
+            exit 1
+          fi
+
+          echo
+          echo "All source checks passed."
+
+      - name: Build debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          chmod +x ./gradlew
+
+          ./gradlew \
+            --no-daemon \
+            --stacktrace \
+            :app:assembleDebug
+
+      - name: Locate APK
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          apk="$(
+            find app/build/outputs/apk/debug \
+              -maxdepth 1 \
+              -type f \
+              -name '*.apk' \
+              | head -n 1
+          )"
+
+          if [ -z "$apk" ]; then
+            echo "No debug APK was produced."
+            exit 1
+          fi
+
+          cp \
+            "$apk" \
+            BIG-IRL-APP-V2-StreamBox-Session-Control.apk
+
+          echo "APK ready:"
+          ls -lh \
+            BIG-IRL-APP-V2-StreamBox-Session-Control.apk
+
+      - name: Commit and push app changes
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git config \
+            user.name \
+            "github-actions[bot]"
+
+          git config \
+            user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add \
+            app/src/main/java/uk/co/bigirl/sender/StreamingService.kt \
+            app/src/main/java/uk/co/bigirl/sender/StreamBoxActivity.kt
+
+          while IFS= read -r file; do
+            git add "$file"
+          done < <(
+            grep -Rl \
+              'rist://100.68.249.56:11000' \
+              app/src/main/java \
+              --include='*.kt' \
+              || true
+          )
+
+          if git diff --cached --quiet; then
+            echo "App patch is already committed."
+          else
+            git commit -m \
+              "Control StreamBox recordings from app Start and Stop"
+
+            git push \
+              origin \
+              HEAD:feature/srtla-rist-ab-test
+          fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BIG-IRL-APP-V2-StreamBox-Session-Control
+          path: BIG-IRL-APP-V2-StreamBox-Session-Control.apk
+          if-no-files-found: error
+          retention-days: 14
