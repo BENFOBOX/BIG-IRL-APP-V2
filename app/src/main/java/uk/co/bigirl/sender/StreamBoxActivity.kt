@@ -41,22 +41,33 @@ class StreamBoxActivity : ComponentActivity() {
   settings.cacheMode = WebSettings.LOAD_NO_CACHE
   webViewClient = createStreamBoxClient()
         }
+        val toolbar = createToolbar()
+
+        toolbar.setOnApplyWindowInsetsListener { view, insets ->
+            view.setPadding(
+  8,
+  8,
+  8,
+  8 + insets.systemWindowInsetBottom,
+            )
+            insets
+        }
 
         container.addView(
-  createToolbar(),
-  LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-  ),
+            webView,
+            LinearLayout.LayoutParams(
+  ViewGroup.LayoutParams.MATCH_PARENT,
+  0,
+  1f,
+            ),
         )
 
         container.addView(
-  webView,
-  LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      0,
-      1f,
-  ),
+            toolbar,
+            LinearLayout.LayoutParams(
+  ViewGroup.LayoutParams.MATCH_PARENT,
+  ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
         )
 
         setContentView(container)

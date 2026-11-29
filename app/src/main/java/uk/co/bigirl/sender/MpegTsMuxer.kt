@@ -51,49 +51,38 @@ internal class MpegTsMuxer(
         audioPacket.sendAudioInfo(sampleRate, isStereo, AudioCodec.AAC)
     }
 
-    fun sendVideo(data: ByteBuffer, info: MediaFrame.Info) = synchronized(lock) {
+    fun sendVideo(
+    data: ByteBuffer,
+    info: MediaFrame.Info,
+) = synchronized(lock) {
     runBlocking {
-        val copy = ByteBuffer.allocate(data.remaining())
-        val duplicate = heapCopy(data)
-        copy.put(duplicate)
-        copy.flip()
-
         videoPacket.createAndSendPacket(
-            MediaFrame(copy, info, MediaFrame.Type.VIDEO),
+  MediaFrame(
+      data.duplicate(),
+      info,
+      MediaFrame.Type.VIDEO,
+  ),
         ) { packets ->
-            sendPackets(packets)
+  sendPackets(packets)
         }
     }
 }
 
-    fun sendAudio(data: ByteBuffer, info: MediaFrame.Info) = synchronized(lock) {
-    runBlocking {
-        val copy = ByteBuffer.allocate(data.remaining())
-        val duplicate = heapCopy(data)
-        copy.put(duplicate)
-        copy.flip()
-
-        audioPacket.createAndSendPacket(
-            MediaFrame(copy, info, MediaFrame.Type.AUDIO),
-        ) { packets ->
-            sendPackets(packets)
+    fun sendAudio(
+        data: ByteBuffer,
+        info: MediaFrame.Info,
+    ) = synchronized(lock) {
+        runBlocking {
+  audioPacket.createAndSendPacket(
+      MediaFrame(
+          data.duplicate(),
+          info,
+          MediaFrame.Type.AUDIO,
+      ),
+  ) { packets ->
+      sendPackets(packets)
+  }
         }
-    }
-}
-
-
-    private fun heapCopy(
-        source: ByteBuffer,
-    ): ByteBuffer {
-        val duplicate = source.duplicate()
-        val copy = ByteBuffer.allocate(
-            duplicate.remaining()
-        )
-
-        copy.put(duplicate)
-        copy.flip()
-
-        return copy
     }
 
     private fun sendPackets(packets: List<MpegTsPacket>) {
