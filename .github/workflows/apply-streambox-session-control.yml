@@ -17,7 +17,14 @@ jobs:
           ref: feature/srtla-rist-ab-test
           fetch-depth: 0
 
-      - name: Patch StreamBox session control
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Apply StreamBox session-control patch
         shell: bash
         run: |
           set -euo pipefail
@@ -32,20 +39,22 @@ jobs:
           service_file = package / "StreamingService.kt"
           activity_file = package / "StreamBoxActivity.kt"
 
-          for required in [
+          required_files = [
               service_file,
               activity_file,
-          ]:
-              if not required.exists():
+          ]
+
+          for required_file in required_files:
+              if not required_file.exists():
                   raise SystemExit(
-                      f"Missing required file: {required}"
+                      f"Missing required file: {required_file}"
                   )
 
-          # ----------------------------------------
-          # StreamingService imports
-          # ----------------------------------------
-
           text = service_file.read_text()
+
+          # ----------------------------------------
+          # Imports
+          # ----------------------------------------
 
           import_marker = (
               "import java.net.Inet4Address\n"
@@ -60,9 +69,9 @@ jobs:
           ]
 
           missing_imports = [
-              line
-              for line in required_imports
-              if line not in text
+              import_line
+              for import_line in required_imports
+              if import_line not in text
           ]
 
           if missing_imports:
@@ -72,7 +81,7 @@ jobs:
                       "in StreamingService.kt"
                   )
 
-              addition = (
+              replacement = (
                   import_marker
                   + "\n".join(missing_imports)
                   + "\n"
@@ -80,48 +89,55 @@ jobs:
 
               text = text.replace(
                   import_marker,
-                  addition,
+                  replacement,
                   1,
               )
 
           # ----------------------------------------
-          # StreamingService constants
+          # StreamBox constants
           # ----------------------------------------
 
-          constants_marker = """        private const val SRTLA_LINK_TIMEOUT_MS = 15_000L
-          """
+          constants_marker = (
+              "        private const val "
+              "SRTLA_LINK_TIMEOUT_MS = 15_000L\n"
+          )
 
-          constants_addition = """        private const val SRTLA_LINK_TIMEOUT_MS = 15_000L
-                  private const val STREAMBOX_SESSION_BASE_URL =
-                      "http://100.68.249.56:8082/session"
-                  private const val STREAMBOX_CONNECT_TIMEOUT_MS = 2_000
-                  private const val STREAMBOX_READ_TIMEOUT_MS = 2_000
-                  private const val STREAMBOX_CONTROL_WAIT_MS = 3_000L
-          """
+          constants_replacement = (
+              constants_marker
+              + "        private const val "
+              + "STREAMBOX_SESSION_BASE_URL =\n"
+              + '            "http://100.68.249.56:8082/session"\n'
+              + "        private const val "
+              + "STREAMBOX_CONNECT_TIMEOUT_MS = 2_000\n"
+              + "        private const val "
+              + "STREAMBOX_READ_TIMEOUT_MS = 2_000\n"
+              + "        private const val "
+              + "STREAMBOX_CONTROL_WAIT_MS = 3_000L\n"
+          )
 
           if "STREAMBOX_SESSION_BASE_URL" not in text:
               if constants_marker not in text:
                   raise SystemExit(
                       "Could not find StreamingService "
-                      "companion constants marker"
+                      "companion constants"
                   )
 
               text = text.replace(
                   constants_marker,
-                  constants_addition,
+                  constants_replacement,
                   1,
               )
 
           # ----------------------------------------
-          # StreamBox session-control helper
+          # Session-control helper
           # ----------------------------------------
 
-          helper_marker = """    fun ristDiagnosticReport(): String = RistDiagnostics.report(this, state)
+          helper_marker = (
+              "    fun ristDiagnosticReport(): String = "
+              "RistDiagnostics.report(this, state)\n"
+          )
 
-          """
-
-          helper = """    fun ristDiagnosticReport(): String = RistDiagnostics.report(this, state)
-
+          helper_addition = r'''
               private fun usesRistSessionControl(
                   mode: TransportMode,
               ): Boolean {
@@ -132,7 +148,9 @@ jobs:
               private fun sendStreamBoxSessionCommand(
                   command: String,
               ): Boolean {
-                  val completed = CountDownLatch(1)
+                  val completed =
+                      CountDownLatch(1)
+
                   val successful =
                       AtomicBoolean(false)
 
@@ -153,6 +171,7 @@ jobs:
                               requestMethod = "POST"
                               useCaches = false
                               doInput = true
+
                               setRequestProperty(
                                   "Accept",
                                   "application/json",
@@ -174,27 +193,21 @@ jobs:
                               error,
                           )
 
-                          if (
-                              state.transportMode ==
-                              TransportMode.RIST ||
-                              state.transportMode ==
-                              TransportMode.RIST_MULTIPATH
-                          ) {
-                              RistDiagnostics.append(
-                                  this,
-                                  "StreamBox session $command failed | " +
-                                      (
-                                          error.message
-                                              ?: error.javaClass.simpleName
-                                      ),
-                              )
-                          }
+                          RistDiagnostics.append(
+                              this,
+                              "StreamBox session $command failed | " +
+                                  (
+                                      error.message
+                                          ?: error.javaClass.simpleName
+                                  ),
+                          )
                       } finally {
                           completed.countDown()
                       }
                   }.apply {
                       name =
                           "StreamBox-session-$command"
+
                       isDaemon = true
                       start()
                   }
@@ -206,10 +219,10 @@ jobs:
                       )
                   }.getOrDefault(false)
 
-                  return finished && successful.get()
+                  return finished &&
+                      successful.get()
               }
-
-          """
+          '''.replace("\n          ", "\n").rstrip() + "\n"
 
           if (
               "private fun sendStreamBoxSessionCommand("
@@ -223,80 +236,95 @@ jobs:
 
               text = text.replace(
                   helper_marker,
-                  helper,
+                  helper_marker + helper_addition,
                   1,
               )
 
           # ----------------------------------------
-          # Arm recording from app Start
+          # Start button/session start
           # ----------------------------------------
-
-          start_marker = """        userStopping = false
-                  retryIndex = 0
-                  if (!holdNetworksWhileStreaming(mode)) return false
-                  state = state.copy(
-          """
-
-          start_replacement = """        userStopping = false
-                  retryIndex = 0
-
-                  if (!holdNetworksWhileStreaming(mode)) {
-                      return false
-                  }
-
-                  if (
-                      usesRistSessionControl(mode) &&
-                      !sendStreamBoxSessionCommand("start")
-                  ) {
-                      releaseCellularHold()
-                      releaseWifiHold()
-
-                      updateMessage(
-                          "StreamBox recording control unavailable. " +
-                              "Check Tailscale and retry."
-                      )
-
-                      return false
-                  }
-
-                  state = state.copy(
-          """
 
           if (
               'sendStreamBoxSessionCommand("start")'
               not in text
           ):
-              if start_marker not in text:
+              old_start_block = (
+                  "        userStopping = false\n"
+                  "        retryIndex = 0\n"
+                  "        if "
+                  "(!holdNetworksWhileStreaming(mode)) "
+                  "return false\n"
+                  "        state = state.copy(\n"
+              )
+
+              new_start_block = (
+                  "        userStopping = false\n"
+                  "        retryIndex = 0\n"
+                  "\n"
+                  "        if "
+                  "(!holdNetworksWhileStreaming(mode)) {\n"
+                  "            return false\n"
+                  "        }\n"
+                  "\n"
+                  "        if (\n"
+                  "            usesRistSessionControl(mode) &&\n"
+                  "            "
+                  '!sendStreamBoxSessionCommand("start")\n'
+                  "        ) {\n"
+                  "            releaseCellularHold()\n"
+                  "            releaseWifiHold()\n"
+                  "\n"
+                  "            updateMessage(\n"
+                  "                "
+                  '"StreamBox recording control unavailable. " +\n'
+                  "                    "
+                  '"Check Tailscale and retry."\n'
+                  "            )\n"
+                  "\n"
+                  "            return false\n"
+                  "        }\n"
+                  "\n"
+                  "        state = state.copy(\n"
+              )
+
+              if old_start_block not in text:
                   raise SystemExit(
-                      "Could not find startTransport "
+                      "Could not find the exact startTransport "
                       "network-hold block"
                   )
 
               text = text.replace(
-                  start_marker,
-                  start_replacement,
+                  old_start_block,
+                  new_start_block,
                   1,
               )
 
           # ----------------------------------------
-          # Finalise recording from app Stop
+          # Stop button/session stop
           # ----------------------------------------
 
-          stop_signature = """    fun stopStream() {
-                  userStopping = true
-          """
+          stop_signature = (
+              "    fun stopStream() {\n"
+              "        userStopping = true\n"
+          )
 
-          stop_signature_replacement = """    fun stopStream() {
-                  val shouldFinaliseRistRecording =
-                      state.wantsStreaming &&
-                      usesRistSessionControl(
-                          state.transportMode
-                      )
+          stop_signature_replacement = (
+              "    fun stopStream() {\n"
+              "        val shouldFinaliseRistRecording =\n"
+              "            state.wantsStreaming &&\n"
+              "            usesRistSessionControl(\n"
+              "                state.transportMode\n"
+              "            )\n"
+              "\n"
+              "        userStopping = true\n"
+          )
 
-                  userStopping = true
-          """
+          stop_guard = (
+              "    fun stopStream() {\n"
+              "        val shouldFinaliseRistRecording"
+          )
 
-          if "shouldFinaliseRistRecording" not in text:
+          if stop_guard not in text:
               if stop_signature not in text:
                   raise SystemExit(
                       "Could not find stopStream function"
@@ -308,38 +336,44 @@ jobs:
                   1,
               )
 
-          stop_message = """        updateMessage(
-                      "Stream stopped",
-                  )
-              }
-          """
+          old_stop_message = (
+              "        updateMessage(\n"
+              '            "Stream stopped",\n'
+              "        )\n"
+              "    }\n"
+          )
 
-          stop_message_replacement = """        val recordingFinalised =
-                      !shouldFinaliseRistRecording ||
-                      sendStreamBoxSessionCommand("stop")
-
-                  updateMessage(
-                      if (recordingFinalised) {
-                          "Stream stopped | recording finalised"
-                      } else {
-                          "Stream stopped | recording finalise request failed"
-                      },
-                  )
-              }
-          """
+          new_stop_message = (
+              "        val recordingFinalised =\n"
+              "            !shouldFinaliseRistRecording ||\n"
+              "            "
+              'sendStreamBoxSessionCommand("stop")\n'
+              "\n"
+              "        updateMessage(\n"
+              "            if (recordingFinalised) {\n"
+              "                "
+              '"Stream stopped | recording finalised"\n'
+              "            } else {\n"
+              "                "
+              '"Stream stopped | recording finalise request failed"\n'
+              "            },\n"
+              "        )\n"
+              "    }\n"
+          )
 
           if (
               '"Stream stopped | recording finalised"'
               not in text
           ):
-              if stop_message not in text:
+              if old_stop_message not in text:
                   raise SystemExit(
-                      "Could not find stopStream completion message"
+                      "Could not find stopStream "
+                      "completion message"
                   )
 
               text = text.replace(
-                  stop_message,
-                  stop_message_replacement,
+                  old_stop_message,
+                  new_stop_message,
                   1,
               )
 
@@ -347,72 +381,87 @@ jobs:
           # Emergency service-destruction fallback
           # ----------------------------------------
 
-          destroy_marker = """    override fun onDestroy() {
-                  userStopping = true
-          """
+          destroy_signature = (
+              "    override fun onDestroy() {\n"
+              "        userStopping = true\n"
+          )
 
-          destroy_replacement = """    override fun onDestroy() {
-                  val shouldFinaliseRistRecording =
-                      state.wantsStreaming &&
-                      usesRistSessionControl(
-                          state.transportMode
-                      )
+          destroy_signature_replacement = (
+              "    override fun onDestroy() {\n"
+              "        val "
+              "shouldFinaliseRistRecordingOnDestroy =\n"
+              "            state.wantsStreaming &&\n"
+              "            usesRistSessionControl(\n"
+              "                state.transportMode\n"
+              "            )\n"
+              "\n"
+              "        userStopping = true\n"
+          )
 
-                  userStopping = true
-          """
+          destroy_guard = (
+              "    override fun onDestroy() {\n"
+              "        val "
+              "shouldFinaliseRistRecordingOnDestroy"
+          )
 
-          if (
-              "override fun onDestroy() {\n"
-              "        val shouldFinaliseRistRecording"
-              not in text
-          ):
-              if destroy_marker not in text:
+          if destroy_guard not in text:
+              if destroy_signature not in text:
                   raise SystemExit(
-                      "Could not find StreamingService onDestroy"
+                      "Could not find StreamingService "
+                      "onDestroy function"
                   )
 
               text = text.replace(
-                  destroy_marker,
-                  destroy_replacement,
+                  destroy_signature,
+                  destroy_signature_replacement,
                   1,
               )
 
-          destroy_end = """        wakeLock = null
-                  super.onDestroy()
-              }
-          """
+          old_destroy_end = (
+              "        wakeLock = null\n"
+              "        super.onDestroy()\n"
+              "    }\n"
+          )
 
-          destroy_end_replacement = """        wakeLock = null
+          new_destroy_end = (
+              "        wakeLock = null\n"
+              "\n"
+              "        if (\n"
+              "            "
+              "shouldFinaliseRistRecordingOnDestroy\n"
+              "        ) {\n"
+              "            "
+              'sendStreamBoxSessionCommand("stop")\n'
+              "        }\n"
+              "\n"
+              "        super.onDestroy()\n"
+              "    }\n"
+          )
 
-                  if (shouldFinaliseRistRecording) {
-                      sendStreamBoxSessionCommand("stop")
-                  }
+          destroy_stop_guard = (
+              "shouldFinaliseRistRecordingOnDestroy\n"
+              "        ) {\n"
+              "            "
+              'sendStreamBoxSessionCommand("stop")'
+          )
 
-                  super.onDestroy()
-              }
-          """
-
-          if (
-              "if (shouldFinaliseRistRecording) {\n"
-              '            sendStreamBoxSessionCommand("stop")'
-              not in text
-          ):
-              if destroy_end not in text:
+          if destroy_stop_guard not in text:
+              if old_destroy_end not in text:
                   raise SystemExit(
                       "Could not find end of "
                       "StreamingService onDestroy"
                   )
 
               text = text.replace(
-                  destroy_end,
-                  destroy_end_replacement,
+                  old_destroy_end,
+                  new_destroy_end,
                   1,
               )
 
           service_file.write_text(text)
 
           # ----------------------------------------
-          # Correct known old RIST defaults
+          # Correct known old RIST endpoints
           # ----------------------------------------
 
           old_rist_endpoints = [
@@ -424,7 +473,7 @@ jobs:
 
           for kotlin_file in package.glob("*.kt"):
               kotlin_text = kotlin_file.read_text()
-              original = kotlin_text
+              original_text = kotlin_text
 
               for old_endpoint in old_rist_endpoints:
                   kotlin_text = kotlin_text.replace(
@@ -432,15 +481,18 @@ jobs:
                       "rist://100.68.249.56:11000",
                   )
 
-              if kotlin_text != original:
-                  kotlin_file.write_text(kotlin_text)
+              if kotlin_text != original_text:
+                  kotlin_file.write_text(
+                      kotlin_text
+                  )
+
                   corrected_files.append(
                       kotlin_file.name
                   )
 
           if corrected_files:
               print(
-                  "Corrected RIST endpoint in: "
+                  "Corrected old RIST endpoint in: "
                   + ", ".join(corrected_files)
               )
 
@@ -586,6 +638,7 @@ jobs:
                               "MONITOR"
                           ) {
                               webView.clearCache(true)
+
                               webView.webViewClient =
                                   createStreamBoxClient()
 
@@ -877,6 +930,7 @@ jobs:
                   if (::webView.isInitialized) {
                       webView.stopLoading()
                       webView.clearHistory()
+
                       webView.webViewClient =
                           WebViewClient()
 
@@ -946,17 +1000,17 @@ jobs:
             "$service_file"
 
           check \
-            "Native back-to-app button added" \
+            "Back-to-app control added" \
             'BACK TO APP' \
             "$activity_file"
 
           check \
-            "Native refresh button added" \
+            "Native refresh control added" \
             '"REFRESH"' \
             "$activity_file"
 
           check \
-            "Native monitor button added" \
+            "Native monitor control added" \
             '"MONITOR"' \
             "$activity_file"
 
@@ -997,8 +1051,7 @@ jobs:
             --stacktrace \
             :app:assembleDebug
 
-      - name: Locate APK
-        id: apk
+      - name: Prepare APK artifact
         shell: bash
         run: |
           set -euo pipefail
@@ -1041,21 +1094,22 @@ jobs:
             app/src/main/java/uk/co/bigirl/sender/StreamingService.kt \
             app/src/main/java/uk/co/bigirl/sender/StreamBoxActivity.kt
 
-          while IFS= read -r file; do
-            git add "$file"
+          while IFS= read -r changed_file; do
+            if [ -n "$changed_file" ]; then
+              git add "$changed_file"
+            fi
           done < <(
-            grep -Rl \
-              'rist://100.68.249.56:11000' \
-              app/src/main/java \
-              --include='*.kt' \
-              || true
+            git diff \
+              --name-only \
+              -- \
+              'app/src/main/java/**/*.kt'
           )
 
           if git diff --cached --quiet; then
             echo "App patch is already committed."
           else
             git commit -m \
-              "Control StreamBox recordings from app Start and Stop"
+              "Control StreamBox recording from app Start and Stop"
 
             git push \
               origin \
