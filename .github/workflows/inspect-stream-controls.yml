@@ -1,0 +1,154 @@
+name: Inspect BIG IRL Stream Controls
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check out app branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/srtla-rist-ab-test
+          fetch-depth: 1
+
+      - name: Collect stream control source
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          output="stream-control-inspection.txt"
+          source_dir="app/src/main/java/uk/co/bigirl/sender"
+
+          if [ ! -d "$source_dir" ]; then
+            echo "Missing source directory: $source_dir"
+            exit 1
+          fi
+
+          {
+            echo "BIG IRL APP V2 STREAM CONTROL INSPECTION"
+            echo "Generated: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+            echo
+            echo "Commit:"
+            git rev-parse HEAD
+            echo
+            echo "Branch:"
+            git branch --show-current
+            echo
+            echo "========================================"
+            echo "MATCHING FILES AND LINES"
+            echo "========================================"
+            echo
+
+            grep -RInE \
+              'startStreaming|stopStreaming|startStream|stopStream|start requested|stop requested|Wants streaming|wantsStreaming|ACTION_START|ACTION_STOP|START_STREAM|STOP_STREAM|isStreaming' \
+              "$source_dir" \
+              --include='*.kt' \
+              || true
+
+            echo
+            echo "========================================"
+            echo "HTTP AND STREAMBOX REFERENCES"
+            echo "========================================"
+            echo
+
+            grep -RInE \
+              'HttpURLConnection|STREAMBOX_STATUS_URL|100\.68\.249\.56|8082|StreamBoxActivity' \
+              "$source_dir" \
+              --include='*.kt' \
+              || true
+
+            echo
+            echo "========================================"
+            echo "MAIN ACTIVITY"
+            echo "========================================"
+            echo
+
+            if [ -f "$source_dir/MainActivity.kt" ]; then
+              cat "$source_dir/MainActivity.kt"
+            else
+              echo "MainActivity.kt not found"
+            fi
+
+            echo
+            echo "========================================"
+            echo "STREAMING SERVICE CANDIDATES"
+            echo "========================================"
+            echo
+
+            find "$source_dir" \
+              -maxdepth 1 \
+              -type f \
+              -name '*.kt' \
+              -print0 \
+              | while IFS= read -r -d '' file; do
+                  if grep -Eq \
+                    'start requested|stop requested|startStreaming|stopStreaming|wantsStreaming|Wants streaming' \
+                    "$file"; then
+                    echo
+                    echo "----------------------------------------"
+                    echo "FILE: $file"
+                    echo "----------------------------------------"
+                    cat "$file"
+                  fi
+                done
+
+            echo
+            echo "========================================"
+            echo "AIDL INTERFACES"
+            echo "========================================"
+            echo
+
+            find app/src/main \
+              -type f \
+              -name '*.aidl' \
+              -print0 \
+              | while IFS= read -r -d '' file; do
+                  echo
+                  echo "----------------------------------------"
+                  echo "FILE: $file"
+                  echo "----------------------------------------"
+                  cat "$file"
+                done
+
+            echo
+            echo "========================================"
+            echo "STREAMBOX ACTIVITY"
+            echo "========================================"
+            echo
+
+            if [ -f "$source_dir/StreamBoxActivity.kt" ]; then
+              cat "$source_dir/StreamBoxActivity.kt"
+            else
+              echo "StreamBoxActivity.kt not found"
+            fi
+          } > "$output"
+
+          if ! grep -Eq \
+            'start requested|startStreaming|startStream|ACTION_START|START_STREAM' \
+            "$output"; then
+            echo "Could not identify a streaming start control."
+            echo "Inspection file will still be uploaded."
+          fi
+
+          echo "Inspection collected successfully."
+          echo
+          echo "Relevant matches:"
+          grep -nE \
+            'start requested|stop requested|startStreaming|stopStreaming|startStream|stopStream|wantsStreaming|ACTION_START|ACTION_STOP' \
+            "$output" \
+            | head -n 100 \
+            || true
+
+      - name: Upload inspection artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: big-irl-stream-control-inspection
+          path: stream-control-inspection.txt
+          if-no-files-found: error
+          retention-days: 7
