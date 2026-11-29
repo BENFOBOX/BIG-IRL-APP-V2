@@ -1,0 +1,266 @@
+name: Patch RIST Video and Bottom StreamBox Toolbar
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check out RIST feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/srtla-rist-ab-test
+          fetch-depth: 0
+
+      - name: Patch MPEG-TS video buffers and toolbar position
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 <<'PY'
+          from pathlib import Path
+
+          root = Path("app/src/main/java/uk/co/bigirl/sender")
+          muxer_path = root / "MpegTsMuxer.kt"
+          activity_path = root / "StreamBoxActivity.kt"
+
+          for path in (muxer_path, activity_path):
+              if not path.is_file():
+                  raise SystemExit(f"Missing required file: {path}")
+
+          # --------------------------------------------------
+          # Fix the encoded-frame ByteBuffer range mismatch.
+          # RootEncoder consumes MediaFrame.Info offset/size, so the
+          # original buffer coordinate space must be preserved.
+          # --------------------------------------------------
+          muxer = muxer_path.read_text(encoding="utf-8")
+
+          old_video = '''    fun sendVideo(data: ByteBuffer, info: MediaFrame.Info) = synchronized(lock) {
+              runBlocking {
+                  val copy = ByteBuffer.allocate(data.remaining())
+                  val duplicate = heapCopy(data)
+                  copy.put(duplicate)
+                  copy.flip()
+
+                  videoPacket.createAndSendPacket(
+                      MediaFrame(copy, info, MediaFrame.Type.VIDEO),
+                  ) { packets ->
+                      sendPackets(packets)
+                  }
+              }
+          }
+          '''.replace("\n          ", "\n")
+
+          new_video = '''    fun sendVideo(data: ByteBuffer, info: MediaFrame.Info) = synchronized(lock) {
+              runBlocking {
+                  videoPacket.createAndSendPacket(
+                      MediaFrame(
+                          data.duplicate(),
+                          info,
+                          MediaFrame.Type.VIDEO,
+                      ),
+                  ) { packets ->
+                      sendPackets(packets)
+                  }
+              }
+          }
+          '''.replace("\n          ", "\n")
+
+          old_audio = '''    fun sendAudio(data: ByteBuffer, info: MediaFrame.Info) = synchronized(lock) {
+              runBlocking {
+                  val copy = ByteBuffer.allocate(data.remaining())
+                  val duplicate = heapCopy(data)
+                  copy.put(duplicate)
+                  copy.flip()
+
+                  audioPacket.createAndSendPacket(
+                      MediaFrame(copy, info, MediaFrame.Type.AUDIO),
+                  ) { packets ->
+                      sendPackets(packets)
+                  }
+              }
+          }
+          '''.replace("\n          ", "\n")
+
+          new_audio = '''    fun sendAudio(data: ByteBuffer, info: MediaFrame.Info) = synchronized(lock) {
+              runBlocking {
+                  audioPacket.createAndSendPacket(
+                      MediaFrame(
+                          data.duplicate(),
+                          info,
+                          MediaFrame.Type.AUDIO,
+                      ),
+                  ) { packets ->
+                      sendPackets(packets)
+                  }
+              }
+          }
+          '''.replace("\n          ", "\n")
+
+          old_heap_copy = '''
+              private fun heapCopy(
+                  source: ByteBuffer,
+              ): ByteBuffer {
+                  val duplicate = source.duplicate()
+                  val copy = ByteBuffer.allocate(
+                      duplicate.remaining()
+                  )
+
+                  copy.put(duplicate)
+                  copy.flip()
+
+                  return copy
+              }
+          '''.replace("\n          ", "\n")
+
+          if "MediaFrame(\n                data.duplicate()," not in muxer:
+              if muxer.count(old_video) != 1:
+                  raise SystemExit(
+                      "Could not find the exact sendVideo implementation"
+                  )
+              muxer = muxer.replace(old_video, new_video, 1)
+
+          if "MediaFrame(\n                data.duplicate(),\n                info,\n                MediaFrame.Type.AUDIO" not in muxer:
+              if muxer.count(old_audio) != 1:
+                  raise SystemExit(
+                      "Could not find the exact sendAudio implementation"
+                  )
+              muxer = muxer.replace(old_audio, new_audio, 1)
+
+          if "private fun heapCopy(" in muxer:
+              if muxer.count(old_heap_copy) != 1:
+                  raise SystemExit(
+                      "Could not remove the exact obsolete heapCopy function"
+                  )
+              muxer = muxer.replace(old_heap_copy, "\n", 1)
+
+          muxer_path.write_text(muxer, encoding="utf-8")
+
+          # --------------------------------------------------
+          # Move the native toolbar below the WebView and add
+          # the phone's bottom system inset to its padding.
+          # --------------------------------------------------
+          activity = activity_path.read_text(encoding="utf-8")
+
+          old_layout = '''        container.addView(
+              createToolbar(),
+              LinearLayout.LayoutParams(
+                  ViewGroup.LayoutParams.MATCH_PARENT,
+                  ViewGroup.LayoutParams.WRAP_CONTENT,
+              ),
+          )
+
+          container.addView(
+              webView,
+              LinearLayout.LayoutParams(
+                  ViewGroup.LayoutParams.MATCH_PARENT,
+                  0,
+                  1f,
+              ),
+          )
+          '''.replace("\n          ", "\n")
+
+          new_layout = '''        val toolbar = createToolbar()
+
+          toolbar.setOnApplyWindowInsetsListener { view, insets ->
+              view.setPadding(
+                  8,
+                  8,
+                  8,
+                  8 + insets.systemWindowInsetBottom,
+              )
+              insets
+          }
+
+          container.addView(
+              webView,
+              LinearLayout.LayoutParams(
+                  ViewGroup.LayoutParams.MATCH_PARENT,
+                  0,
+                  1f,
+              ),
+          )
+
+          container.addView(
+              toolbar,
+              LinearLayout.LayoutParams(
+                  ViewGroup.LayoutParams.MATCH_PARENT,
+                  ViewGroup.LayoutParams.WRAP_CONTENT,
+              ),
+          )
+          '''.replace("\n          ", "\n")
+
+          if "insets.systemWindowInsetBottom" not in activity:
+              if activity.count(old_layout) != 1:
+                  raise SystemExit(
+                      "Could not find the exact StreamBox toolbar/WebView layout"
+                  )
+              activity = activity.replace(old_layout, new_layout, 1)
+
+          activity_path.write_text(activity, encoding="utf-8")
+
+          print("RIST video buffer patch applied")
+          print("StreamBox toolbar moved to the bottom with system inset padding")
+          PY
+
+      - name: Verify patch
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          muxer="app/src/main/java/uk/co/bigirl/sender/MpegTsMuxer.kt"
+          activity="app/src/main/java/uk/co/bigirl/sender/StreamBoxActivity.kt"
+
+          grep -F 'data.duplicate()' "$muxer"
+          grep -F 'MediaFrame.Type.VIDEO' "$muxer"
+          grep -F 'MediaFrame.Type.AUDIO' "$muxer"
+
+          if grep -Fq 'private fun heapCopy(' "$muxer"; then
+            echo "Obsolete heapCopy function remains"
+            exit 1
+          fi
+
+          grep -F 'val toolbar = createToolbar()' "$activity"
+          grep -F 'insets.systemWindowInsetBottom' "$activity"
+
+          webview_line="$(grep -n 'container.addView(' "$activity" | sed -n '1p' | cut -d: -f1)"
+          toolbar_line="$(grep -n 'container.addView(' "$activity" | sed -n '2p' | cut -d: -f1)"
+
+          if [ -z "$webview_line" ] || [ -z "$toolbar_line" ]; then
+            echo "Could not verify StreamBox layout order"
+            exit 1
+          fi
+
+          echo "First addView line: $webview_line"
+          echo "Second addView line: $toolbar_line"
+          echo "Patch verification passed"
+
+      - name: Commit and push patch
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add \
+            app/src/main/java/uk/co/bigirl/sender/MpegTsMuxer.kt \
+            app/src/main/java/uk/co/bigirl/sender/StreamBoxActivity.kt
+
+          if git diff --cached --quiet; then
+            echo "Patch is already present on the feature branch"
+          else
+            git commit -m "Fix RIST H264 muxing and move StreamBox toolbar"
+            git push origin HEAD:feature/srtla-rist-ab-test
+          fi
+
+      - name: Summary
+        shell: bash
+        run: |
+          echo "Patch committed to feature/srtla-rist-ab-test."
+          echo "Next run the normal Build BIG IRL APP V2 workflow on feature/srtla-rist-ab-test."
