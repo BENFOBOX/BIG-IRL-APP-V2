@@ -9,10 +9,10 @@ Clean SRT-first Android contribution sender for the Find X9 Pro and the Jetson N
 3. Single SRT uses the StreamBox public IPv6 listener on UDP `10020`; the app requests cellular availability and leaves routing to Android's default network.
 4. Native SRT broadcast uses UDP `10010` (Wi-Fi) and `10011` (cellular), with each group socket bound to its Android `Network`. It duplicates packets for redundancy; it does not aggregate bandwidth.
 5. SRTLA sends one local SRT stream through the pinned Rust sender and binds its uplinks to Android Wi-Fi and cellular networks. The Nano needs the compatible `srtla_rec` service on UDP `10012`; install it with `sudo bash streambox/install-srtla-receiver.sh`. Allow inbound UDP `10012` through any host/network firewall.
-6. Single-path RIST uses UDP `11000` over cellular. RIST Main multipath uses the available Wi-Fi and/or cellular paths and reports connected paths; receiver-side merge compatibility remains unverified.
+6. RIST binds each UDP socket to its Android network. Single-path RIST uses SIM; RIST Main binds separate peers to Wi-Fi and SIM and reports each path's status. Use a public/routable receiver address for multipath, not the Tailscale-only address. The default StreamBox RIST destination is UDP `11000`; external reachability and receiver-side merge remain unverified.
 7. Switching away from the app must not stop the stream.
 
-The native SRT, SRTLA, and RIST paths still need CI builds and on-device receive tests. The receiver install script has not been run, and no Nano configuration has been changed. SRTLA status distinguishes the local SRT connection from active receiver links.
+The RIST per-network change still needs a CI build and on-device receive test. The SRTLA receiver install script has not been run, and no Nano configuration has been changed. SRTLA status distinguishes the local SRT connection from active receiver links.
 
 ## StreamBox test listener
 

@@ -4,7 +4,7 @@ internal class RistSender(
     endpoint: String,
     wifiNetworkHandle: Long?,
     cellularNetworkHandle: Long,
-    private val onLinkCountChanged: (Int) -> Unit,
+    private val onLinkMaskChanged: (Int) -> Unit,
 ) : TransportPacketSender {
 
     @Volatile
@@ -23,8 +23,8 @@ internal class RistSender(
         }
     }
 
-    fun onLinkCountNative(connectedLinks: Int) {
-        if (!closed) onLinkCountChanged(connectedLinks)
+    fun onLinkMaskNative(connectedMask: Int) {
+        if (!closed) onLinkMaskChanged(connectedMask)
     }
 
     @Synchronized

@@ -1,0 +1,52 @@
+BIG IRL APP V2 - PROJECT HANDOFF
+Updated: 2026-12-19
+
+PROJECT GOAL
+Test a single Android app that sends the same 1080p60 H.264/AAC stream over
+SRTLA and RIST Main, using the phone's SIM and Wi-Fi together, to the Jetson
+Nano/StreamBox. Compare both paths under identical stream settings. Do not
+claim bonding works until the receiver gets the stream and both paths show up.
+
+CURRENT REPOSITORY
+Branch: feature/srtla-rist-ab-test
+Base commit: fca4b81
+The changes described below are local and uncommitted. Existing untracked file
+rist-network-fix-push.txt has been retained.
+
+CHANGES IN THIS WORKING TREE
+- RIST no longer calls android_setprocnetwork, which failed with Android
+  permission error 1. The pinned libRIST Android build binds each UDP socket
+  with android_setsocknetwork immediately after creation and before the RIST
+  handshake; the JNI sender selects the Android Network handle per peer.
+- RIST single-path binds to SIM. RIST Main binds separate peers to Wi-Fi and
+  SIM; if only one path is available, diagnostics identify which path is in use.
+- Live status and the RIST diagnostic report now show Wi-Fi and SIM separately.
+- RIST's default media destination changed from the Tailscale-only address to
+  the StreamBox public IPv6 address on UDP 11000. The former address cannot
+  prove direct Wi-Fi + SIM routing. Custom saved RIST destinations are retained,
+  except the old default Tailscale destination, which is migrated.
+- StreamBox recording-control failure is logged but no longer blocks starting a
+  RIST transport test. Tailscale may still be useful for StreamBox management.
+- SRTLA mode and its Rust sender/receiver integration already exist on this
+  branch; they have not been verified on the phone and Nano in this session.
+
+WHAT IS NOT YET VERIFIED
+- No local APK/native build or tests ran; this environment has no Java,
+  Gradle, Android SDK/NDK, CMake, Clang, or Python.
+- No APK has been built, installed, pushed, or tested on the phone.
+- Public reachability of UDP 11000 and RIST Main merge behavior on the Nano
+  remain unknown.
+- Neither SRTLA nor RIST has been proven to use both paths end-to-end.
+- The Nano's SRTLA receiver and any Twitch forwarding are not confirmed here.
+
+NEXT TEST
+Build with the repository GitHub Actions workflow, then install that new APK.
+With Wi-Fi and SIM enabled, test SRTLA and RIST Main using the same profile and
+bitrate. Confirm the app reports Wi-Fi up, SIM up, and 2/2 RIST links, and
+verify that the Nano receives/records the stream. If RIST cannot connect, check
+UDP 11000 reachability and receiver-side RIST Main merging before changing
+sender settings. Record build run, APK, receiver result, and any Nano changes
+here and in docs/WORKLOG.md.
+
+HOST ACTIONS IN THIS SESSION
+None. No Nano or firewall changes were made.

@@ -78,6 +78,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 
 private const val LEGACY_LAN_ENDPOINT = "srt://192.168.1.27:10000/live"
+private const val LEGACY_TAILSCALE_RIST_ENDPOINT = "rist://100.68.249.56:11000"
 
 class MainActivity : ComponentActivity() {
     private var pipMode by mutableStateOf(false)
@@ -218,10 +219,14 @@ private fun BigIrlV2(service: StreamingService?, pipMode: Boolean) {
             TransportMode.SINGLE_SRT -> legacyEndpoint
                 ?.takeUnless { it == LEGACY_LAN_ENDPOINT }
                 ?: selectedTransport.defaultEndpoint
-            TransportMode.RIST -> selectedTransport.defaultEndpoint
+            TransportMode.RIST -> savedEndpoint
+                ?.takeUnless { it.equals(LEGACY_TAILSCALE_RIST_ENDPOINT, ignoreCase = true) }
+                ?: selectedTransport.defaultEndpoint
             TransportMode.BONDED_SRT -> selectedTransport.defaultEndpoint
             TransportMode.SRTLA -> selectedTransport.defaultEndpoint
-            TransportMode.RIST_MULTIPATH -> selectedTransport.defaultEndpoint
+            TransportMode.RIST_MULTIPATH -> savedEndpoint
+                ?.takeUnless { it.equals(LEGACY_TAILSCALE_RIST_ENDPOINT, ignoreCase = true) }
+                ?: selectedTransport.defaultEndpoint
         }
         mutableStateOf(initialEndpoint)
     }

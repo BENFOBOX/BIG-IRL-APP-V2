@@ -8,24 +8,30 @@ internal class RistStream(
     connectChecker: ConnectChecker,
     private val networkHandles: () -> Pair<Long?, Long?>,
     private val multipath: Boolean,
-    private val onLinkCountChanged: (Int) -> Unit,
+    private val onLinkMaskChanged: (Int) -> Unit,
 ) : MpegTsStream(context, connectChecker) {
+
+    private val appContext = context.applicationContext
 
     override fun createSender(endpoint: String): TransportPacketSender {
         val (wifiHandle, cellularHandle) = networkHandles()
+        RistDiagnostics.append(
+            appContext,
+            "path selection | multipath=$multipath wifi=${wifiHandle ?: 0L} sim=${cellularHandle ?: 0L}",
+        )
         if (!multipath) {
             val cell = cellularHandle
                 ?: throw IllegalStateException("Cellular network is unavailable")
             return createRistSender(endpoint, null, cell)
         }
 
-        val firstAvailableHandle = wifiHandle ?: cellularHandle
-            ?: throw IllegalStateException("No network is available for RIST")
-        val useBothPaths = wifiHandle != null && cellularHandle != null
+        if (wifiHandle == null && cellularHandle == null) {
+            throw IllegalStateException("No network is available for RIST")
+        }
         return createRistSender(
             endpoint,
-            if (useBothPaths) wifiHandle else null,
-            cellularHandle ?: firstAvailableHandle,
+            wifiHandle,
+            cellularHandle ?: 0L,
         )
     }
 
@@ -34,10 +40,10 @@ internal class RistStream(
         wifiHandle: Long?,
         cellularHandle: Long,
     ): RistSender =
-        RistSender(endpoint, wifiHandle, cellularHandle) { connectedLinks ->
-            onLinkCountChanged(connectedLinks)
+        RistSender(endpoint, wifiHandle, cellularHandle) { connectedMask ->
+            onLinkMaskChanged(connectedMask)
             onNativeConnectionStatus(
-                connectedLinks > 0,
+                connectedMask > 0,
                 "RIST receiver connection timed out",
             )
         }

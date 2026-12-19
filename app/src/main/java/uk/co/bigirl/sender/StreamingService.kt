@@ -50,19 +50,36 @@ class StreamingService : Service(), ConnectChecker {
         }
     }
 
-    private fun updateRistLinkCount(count: Int) {
+    private fun updateRistLinkMask(mask: Int) {
         mainHandler.post {
             if (state.transportMode !in setOf(TransportMode.RIST, TransportMode.RIST_MULTIPATH)) {
                 return@post
             }
             if (!state.wantsStreaming) return@post
             val maxLinks = if (state.transportMode == TransportMode.RIST_MULTIPATH) 2 else 1
-            state = state.copy(ristLinksConnected = count.coerceIn(0, maxLinks))
-            if (state.isStreaming && count > 0) {
-                updateMessage("Live over RIST | ${state.ristLinksConnected}/$maxLinks links")
+            val safeMask = mask and 3
+            state = state.copy(
+                ristLinksConnected = Integer.bitCount(safeMask).coerceAtMost(maxLinks),
+                ristPathMask = safeMask,
+            )
+            if (state.isStreaming) {
+                updateMessage(
+                    "RIST | ${ristPathSummary()} | " +
+                        "${state.ristLinksConnected}/$maxLinks links",
+                )
             } else {
                 publishState()
             }
+        }
+    }
+
+    private fun ristPathSummary(): String {
+        val wifi = if (state.ristPathMask and 1 != 0) "up" else "down"
+        val sim = if (state.ristPathMask and 2 != 0) "up" else "down"
+        return if (state.transportMode == TransportMode.RIST) {
+            "SIM $sim"
+        } else {
+            "Wi-Fi $wifi | SIM $sim"
         }
     }
 
@@ -101,6 +118,7 @@ class StreamingService : Service(), ConnectChecker {
         val transportMode: TransportMode = TransportMode.SINGLE_SRT,
         val bondedLinksConnected: Int = 0,
         val ristLinksConnected: Int = 0,
+        val ristPathMask: Int = 0,
         val srtlaLinksConnected: Int = 0,
         val srtlaLinksTotal: Int = 0,
         val torchEnabled: Boolean = false,
@@ -229,14 +247,14 @@ class StreamingService : Service(), ConnectChecker {
                 this,
                 { Pair(null, cellularNetwork?.networkHandle) },
                 multipath = false,
-                onLinkCountChanged = ::updateRistLinkCount,
+                onLinkMaskChanged = ::updateRistLinkMask,
             )
             TransportMode.RIST_MULTIPATH -> RistStream(
                 applicationContext,
                 this,
                 { Pair(wifiNetwork?.networkHandle, cellularNetwork?.networkHandle) },
                 multipath = true,
-                onLinkCountChanged = ::updateRistLinkCount,
+                onLinkMaskChanged = ::updateRistLinkMask,
             )
             TransportMode.SRTLA -> GenericStream(applicationContext, this)
             TransportMode.BONDED_SRT -> SrtBondedStream(
@@ -356,6 +374,7 @@ class StreamingService : Service(), ConnectChecker {
             bitrateKbps = 0,
             bondedLinksConnected = 0,
             ristLinksConnected = 0,
+            ristPathMask = 0,
             srtlaLinksConnected = 0,
             srtlaLinksTotal = 0,
         )
@@ -689,6 +708,7 @@ class StreamingService : Service(), ConnectChecker {
             bitrateKbps = 0,
             bondedLinksConnected = 0,
             ristLinksConnected = 0,
+            ristPathMask = 0,
             srtlaLinksConnected = 0,
             srtlaLinksTotal = 0,
             torchEnabled = restoreTorch,
@@ -896,17 +916,11 @@ class StreamingService : Service(), ConnectChecker {
 
         if (!holdNetworksWhileStreaming(mode)) return false
 
-        if (
-            usesRistSessionControl(mode) &&
-            !sendStreamBoxSessionCommand("start")
-        ) {
-            releaseCellularHold()
-            releaseWifiHold()
-            updateMessage(
-                "StreamBox recording control unavailable. " +
-                    "Turn on Tailscale and retry.",
+        if (usesRistSessionControl(mode) && !sendStreamBoxSessionCommand("start")) {
+            RistDiagnostics.append(
+                this,
+                "StreamBox start control unavailable; continuing transport test",
             )
-            return false
         }
 
         state = state.copy(
@@ -917,6 +931,7 @@ class StreamingService : Service(), ConnectChecker {
             bitrateKbps = 0,
             bondedLinksConnected = 0,
             ristLinksConnected = 0,
+            ristPathMask = 0,
             srtlaLinksConnected = 0,
             srtlaLinksTotal = 0,
             requestedBitrateKbps = state.profile.videoBitrate / 1000L,
@@ -1159,6 +1174,7 @@ class StreamingService : Service(), ConnectChecker {
             bitrateKbps = 0,
             bondedLinksConnected = 0,
             ristLinksConnected = 0,
+            ristPathMask = 0,
             srtlaLinksConnected = 0,
             srtlaLinksTotal = 0,
         )
@@ -1234,7 +1250,7 @@ class StreamingService : Service(), ConnectChecker {
             "Live over Bonded SRT | ${state.bondedLinksConnected}/2 links"
         } else if (state.transportMode in setOf(TransportMode.RIST, TransportMode.RIST_MULTIPATH)) {
             val maxLinks = if (state.transportMode == TransportMode.RIST_MULTIPATH) 2 else 1
-            "Live over RIST | ${state.ristLinksConnected}/$maxLinks links"
+            "Live over RIST | ${ristPathSummary()} | ${state.ristLinksConnected}/$maxLinks links"
         } else if (state.transportMode == TransportMode.SRTLA) {
             "Local SRT connected | SRTLA receiver links ${state.srtlaLinksConnected}/${state.srtlaLinksTotal}"
         } else {
@@ -1303,7 +1319,7 @@ class StreamingService : Service(), ConnectChecker {
                 )
             ) {
                 val maxLinks = if (state.transportMode == TransportMode.RIST_MULTIPATH) 2 else 1
-                "RIST | ${state.ristLinksConnected}/$maxLinks links | Sending ${bitrate / 1000} Kbps"
+                "RIST | ${ristPathSummary()} | ${state.ristLinksConnected}/$maxLinks links | Sending ${bitrate / 1000} Kbps"
             } else if (state.isStreaming) {
                 "Sending ${bitrate / 1000} Kbps"
             } else {

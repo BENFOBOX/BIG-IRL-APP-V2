@@ -36,6 +36,50 @@ def download_source(url, destination):
     source.rmdir()
 
 
+def patch_librist_android_network_binding(source):
+    udp_file = source / "src" / "udp.c"
+    text = udp_file.read_text(encoding="utf-8")
+    include_anchor = '#include "endian-shim.h"\n'
+    include_patch = (
+        include_anchor
+        + "\n#ifdef __ANDROID__\n"
+        + "#include <android/multinetwork.h>\n"
+        + "static _Thread_local net_handle_t bigirl_android_network_handle;\n"
+        + "void bigirl_rist_set_android_network_handle(net_handle_t network)\n"
+        + "{\n"
+        + "    bigirl_android_network_handle = network;\n"
+        + "}\n"
+        + "#endif\n"
+    )
+    if text.count(include_anchor) != 1:
+        raise RuntimeError("Could not locate libRIST Android binding include point")
+    text = text.replace(include_anchor, include_patch, 1)
+
+    socket_anchor = (
+        "\t\tpeer->sd = udpsocket_open(peer->address_family);\n"
+        "\t\tif (peer->sd >= 0)\n"
+    )
+    socket_patch = (
+        "\t\tpeer->sd = udpsocket_open(peer->address_family);\n"
+        "#ifdef __ANDROID__\n"
+        "\t\tif (peer->sd >= 0 && bigirl_android_network_handle != 0 &&\n"
+        "\t\t    android_setsocknetwork(bigirl_android_network_handle, peer->sd) != 0) {\n"
+        "\t\t\tint bind_error = errno;\n"
+        "\t\t\trist_log_priv(get_cctx(peer), RIST_LOG_ERROR,\n"
+        "\t\t\t\t\"Could not bind Android network to RIST socket: %s\\n\", strerror(bind_error));\n"
+        "\t\t\tudpsocket_close(peer->sd);\n"
+        "\t\t\tpeer->sd = -1;\n"
+        "\t\t\terrno = bind_error;\n"
+        "\t\t\treturn;\n"
+        "\t\t}\n"
+        "#endif\n"
+        "\t\tif (peer->sd >= 0)\n"
+    )
+    if text.count(socket_anchor) != 1:
+        raise RuntimeError("Could not locate libRIST UDP socket initialization")
+    udp_file.write_text(text.replace(socket_anchor, socket_patch, 1), encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--ndk", required=True, type=Path)
@@ -65,6 +109,7 @@ def main():
         f"repository/archive.tar.gz?sha={LIBRIST_REVISION}",
         librist_source,
     )
+    patch_librist_android_network_binding(librist_source)
 
     shutil.copy2(project_source / "meson.build", staged_source / "meson.build")
     shutil.copy2(project_source / "native_rist_sender.c", staged_source / "native_rist_sender.c")

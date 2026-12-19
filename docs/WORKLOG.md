@@ -2,6 +2,15 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-19 — RIST per-network binding and A/B path status
+
+- Replaced RIST's process-wide Android network selection with per-socket binding through `android_setsocknetwork`. The pinned libRIST Android build now binds each UDP socket immediately after creation and before its peer handshake; the JNI sender selects the Android network for each peer. Single-path RIST binds to SIM; RIST Main binds separate peers to Wi-Fi and SIM, and Wi-Fi-only/SIM-only fallback keeps the correct path identity.
+- RIST diagnostics and live status now report Wi-Fi and SIM independently, so a `2/2` result can be checked against each physical path.
+- Changed the RIST default from the Tailscale-only address to the StreamBox public IPv6 address on UDP `11000`, and migrate the old saved Tailscale endpoint. Tailscale-only media addresses cannot verify direct Wi-Fi + SIM paths.
+- StreamBox recording start control is now best-effort; its unavailability no longer blocks a transport experiment.
+- Validation: `git diff --check` passed. No local Java, Gradle, Android SDK/NDK, CMake, Clang, or Python is available, so build/tests and device reception remain unverified. The public UDP `11000` reachability and receiver-side RIST Main merge are still unverified.
+- Host-side actions: none. No APK was built, installed, or pushed; no Nano configuration was changed.
+
 ### 2026-11-22 — Persistent RIST diagnostic report
 - Added a bounded persistent app trace, bounded native libRIST trace, and an in-app Copy RIST Diagnostic button.
 - The report captures mode, endpoint, state, link count, startup failures, reconnect reasons, native creation failures, and libRIST warnings/errors. It survives app reopening and avoids credentials.

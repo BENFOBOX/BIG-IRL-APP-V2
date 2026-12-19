@@ -32,6 +32,8 @@ internal object RistDiagnostics {
             appendLine("Streaming: ${state.isStreaming}")
             appendLine("Reconnecting: ${state.isReconnecting}")
             appendLine("RIST links: ${state.ristLinksConnected}")
+            appendLine("RIST Wi-Fi path: ${if (state.ristPathMask and 1 != 0) "up" else "down"}")
+            appendLine("RIST SIM path: ${if (state.ristPathMask and 2 != 0) "up" else "down"}")
             appendLine("Status: ${state.message}")
             appendLine()
             appendLine("Native trace:")
