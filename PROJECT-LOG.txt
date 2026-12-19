@@ -9,9 +9,10 @@ claim bonding works until the receiver gets the stream and both paths show up.
 
 CURRENT REPOSITORY
 Branch: feature/srtla-rist-ab-test
-Base commit: fca4b81
-The changes described below are local and uncommitted. Existing untracked file
-rist-network-fix-push.txt has been retained.
+Local commit: 4b38d0b (based on fca4b81)
+The commit is not on GitHub: push was blocked because this environment has no
+GitHub credentials. Existing untracked file rist-network-fix-push.txt has been
+retained for the user to push from an authenticated session.
 
 CHANGES IN THIS WORKING TREE
 - RIST no longer calls android_setprocnetwork, which failed with Android
@@ -33,7 +34,7 @@ CHANGES IN THIS WORKING TREE
 WHAT IS NOT YET VERIFIED
 - No local APK/native build or tests ran; this environment has no Java,
   Gradle, Android SDK/NDK, CMake, Clang, or Python.
-- No APK has been built, installed, pushed, or tested on the phone.
+- No APK has been built, installed, or tested on the phone; CI was not triggered.
 - Public reachability of UDP 11000 and RIST Main merge behavior on the Nano
   remain unknown.
 - Neither SRTLA nor RIST has been proven to use both paths end-to-end.

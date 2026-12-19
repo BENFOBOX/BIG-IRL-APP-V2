@@ -8,8 +8,8 @@ Append new entries at the top. Record the date, what changed, how it was checked
 - RIST diagnostics and live status now report Wi-Fi and SIM independently, so a `2/2` result can be checked against each physical path.
 - Changed the RIST default from the Tailscale-only address to the StreamBox public IPv6 address on UDP `11000`, and migrate the old saved Tailscale endpoint. Tailscale-only media addresses cannot verify direct Wi-Fi + SIM paths.
 - StreamBox recording start control is now best-effort; its unavailability no longer blocks a transport experiment.
-- Validation: `git diff --check` passed. No local Java, Gradle, Android SDK/NDK, CMake, Clang, or Python is available, so build/tests and device reception remain unverified. The public UDP `11000` reachability and receiver-side RIST Main merge are still unverified.
-- Host-side actions: none. No APK was built, installed, or pushed; no Nano configuration was changed.
+- Validation: `git diff --check` passed. No local Java, Gradle, Android SDK/NDK, CMake, Clang, or Python is available, so build/tests and device reception remain unverified. The public UDP `11000` reachability and receiver-side RIST Main merge are still unverified. Pushing commit `4b38d0b` to trigger CI failed because this environment has no GitHub credentials; the remote branch is unchanged.
+- Host-side actions: no Nano or firewall changes. No APK was built or installed.
 
 ### 2026-11-22 — Persistent RIST diagnostic report
 - Added a bounded persistent app trace, bounded native libRIST trace, and an in-app Copy RIST Diagnostic button.
