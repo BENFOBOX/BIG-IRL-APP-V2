@@ -12,7 +12,7 @@ Clean SRT-first Android contribution sender for the Find X9 Pro and the Jetson N
 6. RIST binds each UDP socket to its Android network. Single-path RIST uses SIM; RIST Main binds separate peers to Wi-Fi and SIM and reports each path's status. Use a public/routable receiver address for multipath, not the Tailscale-only address. The default StreamBox RIST destination is UDP `11000`; external reachability and receiver-side merge remain unverified.
 7. Switching away from the app must not stop the stream.
 
-The RIST per-network change still needs a CI build and on-device receive test. The SRTLA receiver install script has not been run, and no Nano configuration has been changed. SRTLA status distinguishes the local SRT connection from active receiver links.
+CI build and tests passed in Actions run #108, and that APK was installed on the phone. The first RIST Main test failed before sending media: Android denied the per-socket network bind (`Operation not permitted`), so no RIST links came up and the receiver was not reached. Fix and rebuild the Android socket-binding path before retrying; do not infer UDP 11000 reachability from this result. A Single SRT baseline did reach the IPv6 receiver on UDP `10020` and produced a 44-second recording. The repository now includes updates to the recordings-manager and monitor installers to include IPv6 SRT outputs, plus an app link to the recordings manager on TCP `8081`; these changes have not yet been pushed or deployed. The SRTLA receiver install script has not been run, and no Nano configuration has changed. SRTLA status distinguishes the local SRT connection from active receiver links.
 
 ## StreamBox test listener
 

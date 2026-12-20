@@ -1,5 +1,5 @@
 BIG IRL APP V2 - PROJECT HANDOFF
-Updated: 2026-12-19
+Updated: 2026-12-20
 
 PROJECT GOAL
 Test a single Android app that sends the same 1080p60 H.264/AAC stream over
@@ -9,12 +9,13 @@ claim bonding works until the receiver gets the stream and both paths show up.
 
 CURRENT REPOSITORY
 Branch: feature/srtla-rist-ab-test
-Local commit: 4b38d0b (based on fca4b81)
-The commit is not on GitHub: push was blocked because this environment has no
-GitHub credentials. Existing untracked file rist-network-fix-push.txt has been
-retained for the user to push from an authenticated session.
+Remote and local commit: 8ef2c46 (based on 4b38d0b)
+Both commits were pushed to GitHub. GitHub Actions run #108 succeeded, including
+tests, assembleDebug, and artifact upload. The user downloaded and installed
+the debug APK from that run. The working tree now has uncommitted follow-up
+changes for Wi-Fi network requests and the IPv6 recordings/monitor views.
 
-CHANGES IN THIS WORKING TREE
+IMPLEMENTED
 - RIST no longer calls android_setprocnetwork, which failed with Android
   permission error 1. The pinned libRIST Android build binds each UDP socket
   with android_setsocknetwork immediately after creation and before the RIST
@@ -29,25 +30,44 @@ CHANGES IN THIS WORKING TREE
 - StreamBox recording-control failure is logged but no longer blocks starting a
   RIST transport test. Tailscale may still be useful for StreamBox management.
 - SRTLA mode and its Rust sender/receiver integration already exist on this
-  branch; they have not been verified on the phone and Nano in this session.
+  branch; they have not been verified on the phone and Nano.
 
-WHAT IS NOT YET VERIFIED
-- No local APK/native build or tests ran; this environment has no Java,
-  Gradle, Android SDK/NDK, CMake, Clang, or Python.
-- No APK has been built, installed, or tested on the phone; CI was not triggered.
-- Public reachability of UDP 11000 and RIST Main merge behavior on the Nano
-  remain unknown.
-- Neither SRTLA nor RIST has been proven to use both paths end-to-end.
-- The Nano's SRTLA receiver and any Twitch forwarding are not confirmed here.
+LATEST DEVICE TEST — 2026-12-19
+- The installed APK tried RIST Main at
+  `rist://[2a0e:cb01:e9:cf00:4ab0:2dff:fe2f:610e]:11000`. The endpoint format
+  matches the app's configured default.
+- Start failed binding the first RIST socket. The native diagnostic reports
+  `android_setsocknetwork` failed with `Operation not permitted`; the app showed
+  0 links, Wi-Fi down, and SIM down. The diagnostic included nonzero Wi-Fi and
+  cellular network handles, but no RIST peer path was created, so the StreamBox
+  receiver was not reached and no media was sent.
+- This is an Android per-socket binding failure, not evidence of a wrong
+  endpoint or blocked UDP port. Do not change the receiver or firewall until
+  the app can create its RIST sockets.
+- A separate Single SRT baseline used the configured IPv6 SRT listener on UDP
+  `10020`; the app displayed LIVE. Read-only StreamBox checks confirmed the
+  IPv6 receiver accepted an SRT session and produced a 44.45-second MPEG-TS
+  recording (about 35.9 MB). This confirms the basic sender-to-receiver media
+  path, not multipath bonding.
+- The empty recordings page and unavailable monitor are path mismatches: the
+  recordings manager and telemetry service read `/home/benfobox/bigirl-recordings`,
+  while the IPv6 receiver writes to `/home/benfobox/bigirl-ipv6-recordings`.
+  The monitor page loads `/live/stream.m3u8`, while the IPv6 SRT receiver writes
+  HLS under `/live-ipv6/`. The page changes are not yet deployed.
 
-NEXT TEST
-Build with the repository GitHub Actions workflow, then install that new APK.
-With Wi-Fi and SIM enabled, test SRTLA and RIST Main using the same profile and
-bitrate. Confirm the app reports Wi-Fi up, SIM up, and 2/2 RIST links, and
-verify that the Nano receives/records the stream. If RIST cannot connect, check
-UDP 11000 reachability and receiver-side RIST Main merging before changing
-sender settings. Record build run, APK, receiver result, and any Nano changes
-here and in docs/WORKLOG.md.
+NEXT ACTIONS
+- Push the local candidate to GitHub and install a CI APK to test RIST Main.
+  Wi-Fi is now explicitly requested with `requestNetwork` before native socket
+  binding instead of being observed passively. This is a hypothesis, not a
+  confirmed fix.
+- Deploy the updated StreamBox recordings and monitor scripts when approved;
+  they now include the IPv6 SRT output paths.
+- Once RIST sockets can be created, verify both paths and StreamBox reception;
+  then investigate public UDP 11000 reachability and receiver-side merging if
+  needed.
+- Test SRTLA separately after confirming the compatible Nano receiver is
+  installed. Twitch forwarding is not confirmed.
 
 HOST ACTIONS IN THIS SESSION
-None. No Nano or firewall changes were made.
+Read-only checks only: confirmed receiver/service state, recent logs, and
+recording metadata. No Nano configuration, receiver, or firewall changes.

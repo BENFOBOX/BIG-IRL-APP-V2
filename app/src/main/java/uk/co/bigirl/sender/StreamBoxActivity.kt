@@ -265,7 +265,7 @@ class StreamBoxActivity : ComponentActivity() {
     private companion object {
         const val STREAMBOX_HOST = "100.68.249.56"
         const val STREAMBOX_RECORDINGS_URL =
-  "http://100.68.249.56/recordings/"
+  "http://100.68.249.56:8081/"
         const val STREAMBOX_MONITOR_URL =
   "http://100.68.249.56/"
         const val TAILSCALE_STORE_URL =

@@ -14,16 +14,22 @@ nav{display:flex;gap:14px;margin:8px 0 16px}a{color:#51e1a6}video{display:block;
 button{margin-top:12px;padding:12px 16px;border:0;border-radius:10px;background:#51e1a6;color:#002116;font-weight:700}
 </style></head><body><main>
 <h1>BENFOBOX StreamBox Monitor</h1>
-<nav><a href="/">Live monitor</a><a href="http://192.168.1.27:8081/">Recordings</a></nav>
+<nav><a href="/">Live monitor</a><a href="http://100.68.249.56:8081/">Recordings</a></nav>
 <p>Original received H.264/AAC feed. No scaling or re-encoding.</p>
+<label for="feed">Receiver feed: </label>
+<select id="feed">
+<option value="/live-ipv6/stream.m3u8">IPv6 SRT (UDP 10020)</option>
+<option value="/live/stream.m3u8">SRT (UDP 10000)</option>
+</select>
 <video id="video" controls autoplay muted playsinline></video>
 <div id="status">Waiting for StreamBox video…</div>
 <button id="audio">Enable audio</button>
 <script>
-const video=document.getElementById('video'),status=document.getElementById('status'),audio=document.getElementById('audio');
+const video=document.getElementById('video'),status=document.getElementById('status'),audio=document.getElementById('audio'),feed=document.getElementById('feed');
 let hls=null;
-function start(){if(hls)hls.destroy();if(window.Hls&&Hls.isSupported()){hls=new Hls({liveSyncDurationCount:2,liveMaxLatencyDurationCount:5,enableWorker:true});hls.loadSource('/live/stream.m3u8');hls.attachMedia(video);hls.on(Hls.Events.MANIFEST_PARSED,()=>{status.textContent='StreamBox feed available';video.play().catch(()=>{})});hls.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal){status.textContent='Waiting for feed or reconnecting…';setTimeout(start,1500)}})}else if(video.canPlayType('application/vnd.apple.mpegurl')){video.src='/live/stream.m3u8';video.play().catch(()=>{})}else status.textContent='This browser cannot play HLS.'}
+function start(){if(hls)hls.destroy();if(window.Hls&&Hls.isSupported()){hls=new Hls({liveSyncDurationCount:2,liveMaxLatencyDurationCount:5,enableWorker:true});hls.loadSource(feed.value);hls.attachMedia(video);hls.on(Hls.Events.MANIFEST_PARSED,()=>{status.textContent='StreamBox feed available';video.play().catch(()=>{})});hls.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal){status.textContent='Waiting for feed or reconnecting…';setTimeout(start,1500)}})}else if(video.canPlayType('application/vnd.apple.mpegurl')){video.src=feed.value;video.play().catch(()=>{})}else status.textContent='This browser cannot play HLS.'}
 audio.onclick=()=>{video.muted=!video.muted;audio.textContent=video.muted?'Enable audio':'Mute audio';video.play().catch(()=>{})};
+feed.onchange=start;
 start();
 </script></main></body></html>
 HTML

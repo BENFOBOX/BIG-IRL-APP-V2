@@ -2,14 +2,32 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-20 — Prepare IPv6 views and request Wi-Fi for RIST
+
+- Updated the app's StreamBox Recordings button to open the active manager on TCP `8081`.
+- Updated the recordings-manager installer to include both normal and IPv6 SRT recording directories, recognize IPv6 recording filenames, and preserve the existing delete token when rerun.
+- Updated the monitor installer with a feed selector for the generic SRT playlist and the IPv6 SRT playlist. The recordings manager link now uses the StreamBox Tailscale address.
+- RIST Main failed while binding its first (Wi-Fi) socket, before attempting the SIM socket. Changed multipath setup to actively request Wi-Fi using `ConnectivityManager.requestNetwork`, instead of passively observing it. This is a candidate fix; it still needs a CI build and phone test.
+- Validation: both shell installers pass `bash -n`; the embedded Python service compiles with StreamBox Python; `git diff --check` passes. Local Android build tools are unavailable.
+- Deployment status: repository changes are uncommitted and the server scripts have not been installed. Host-side actions were read-only checks only; no receiver or firewall configuration changed.
+
+### 2026-12-19 — First installed APK RIST test
+
+- The user installed the debug APK from successful GitHub Actions run #108 (commit `8ef2c46`).
+- RIST Main used the configured StreamBox endpoint on UDP `11000`; its IPv6 URL format is correct. Start failed while binding its first socket: native diagnostics report `android_setsocknetwork` returned `Operation not permitted`. The app showed 0 links and both paths down, despite receiving Wi-Fi and cellular network handles. The receiver was not reached, so endpoint reachability and receiver merge are not tested.
+- Next: resolve the Android per-socket binding denial and build a corrected APK. Do not change the StreamBox or firewall based on this failure; no media was sent.
+- Separate baseline: the user selected Single SRT at the default public IPv6 endpoint on UDP `10020`; the app displayed LIVE. Read-only StreamBox checks showed the IPv6 receiver accepted an SRT session, emitted HLS data, and produced a 44.45-second, 35.9 MB MPEG-TS file. This verifies basic sender-to-receiver delivery, not bonding.
+- The recordings page did not show that file because the active recordings manager and telemetry API are configured for `/home/benfobox/bigirl-recordings`, while IPv6 SRT writes to `/home/benfobox/bigirl-ipv6-recordings`. The monitor page loads `/live/stream.m3u8`; IPv6 SRT creates `/live-ipv6/stream.m3u8`. Update and deploy these views separately.
+- Host-side actions: read-only service, log, listener, and recording metadata checks. No receiver or firewall configuration changed.
+
 ### 2026-12-19 — RIST per-network binding and A/B path status
 
 - Replaced RIST's process-wide Android network selection with per-socket binding through `android_setsocknetwork`. The pinned libRIST Android build now binds each UDP socket immediately after creation and before its peer handshake; the JNI sender selects the Android network for each peer. Single-path RIST binds to SIM; RIST Main binds separate peers to Wi-Fi and SIM, and Wi-Fi-only/SIM-only fallback keeps the correct path identity.
 - RIST diagnostics and live status now report Wi-Fi and SIM independently, so a `2/2` result can be checked against each physical path.
 - Changed the RIST default from the Tailscale-only address to the StreamBox public IPv6 address on UDP `11000`, and migrate the old saved Tailscale endpoint. Tailscale-only media addresses cannot verify direct Wi-Fi + SIM paths.
 - StreamBox recording start control is now best-effort; its unavailability no longer blocks a transport experiment.
-- Validation: `git diff --check` passed. No local Java, Gradle, Android SDK/NDK, CMake, Clang, or Python is available, so build/tests and device reception remain unverified. The public UDP `11000` reachability and receiver-side RIST Main merge are still unverified. Pushing commit `4b38d0b` to trigger CI failed because this environment has no GitHub credentials; the remote branch is unchanged.
-- Host-side actions: no Nano or firewall changes. No APK was built or installed.
+- Validation at implementation time: `git diff --check` passed. The earlier push failed, but the commits were later pushed by the user; CI run #108 passed and produced the installed APK. See the later device-test entry above for the observed runtime failure. Public UDP `11000` reachability and receiver-side RIST Main merge remain unverified.
+- Host-side actions: no Nano or firewall changes.
 
 ### 2026-11-22 — Persistent RIST diagnostic report
 - Added a bounded persistent app trace, bounded native libRIST trace, and an in-app Copy RIST Diagnostic button.

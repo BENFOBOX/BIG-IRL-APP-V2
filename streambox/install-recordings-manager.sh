@@ -1,11 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-RECORDING_DIR="/home/benfobox/bigirl-recordings"
-TOKEN="$(openssl rand -hex 12)"
+RECORDING_DIRS="/home/benfobox/bigirl-recordings:/home/benfobox/bigirl-ipv6-recordings"
+ENV_FILE="/etc/bigirl-recordings-web.env"
+TOKEN=""
+if sudo test -f "$ENV_FILE"; then
+    TOKEN="$(sudo sed -n 's/^BIGIRL_DELETE_TOKEN=//p' "$ENV_FILE" | tail -n 1)"
+fi
+NEW_TOKEN=false
+if [[ -z "$TOKEN" ]]; then
+    TOKEN="$(openssl rand -hex 12)"
+    NEW_TOKEN=true
+fi
 
-sudo mkdir -p "$RECORDING_DIR"
-sudo chown -R benfobox:benfobox "$RECORDING_DIR"
+IFS=: read -r -a recording_dirs <<< "$RECORDING_DIRS"
+for recording_dir in "${recording_dirs[@]}"; do
+    sudo mkdir -p "$recording_dir"
+    sudo chown -R benfobox:benfobox "$recording_dir"
+done
 
 sudo tee /usr/local/bin/bigirl-recordings-web.py >/dev/null <<'PY'
 #!/usr/bin/env python3
@@ -19,9 +31,16 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from socketserver import ThreadingMixIn
 
-RECORDING_DIR = os.environ.get("BIGIRL_RECORDING_DIR", "/home/benfobox/bigirl-recordings")
+RECORDING_DIRS = [
+    os.path.realpath(path)
+    for path in os.environ.get(
+        "BIGIRL_RECORDING_DIRS",
+        "/home/benfobox/bigirl-recordings:/home/benfobox/bigirl-ipv6-recordings",
+    ).split(os.pathsep)
+    if path
+]
 DELETE_TOKEN = os.environ.get("BIGIRL_DELETE_TOKEN", "")
-NAME_RE = re.compile(r"^bigirl-[0-9_-]+\.ts$")
+NAME_RE = re.compile(r"^bigirl-[A-Za-z0-9_-]+\.ts$")
 
 PAGE = r'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -71,12 +90,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def safe_path(self, name):
+    def safe_path(self, name, recording_dirs=RECORDING_DIRS):
         name = urllib.parse.unquote(name)
-        if not NAME_RE.match(name): return None
-        path = os.path.realpath(os.path.join(RECORDING_DIR, name))
-        root = os.path.realpath(RECORDING_DIR) + os.sep
-        return path if path.startswith(root) else None
+        if not NAME_RE.fullmatch(name): return None
+        for recording_dir in recording_dirs:
+            root = os.path.realpath(recording_dir)
+            path = os.path.realpath(os.path.join(root, name))
+            if path.startswith(root + os.sep) and os.path.isfile(path): return path
+        return None
 
     def do_GET(self):
         p = urllib.parse.urlparse(self.path).path
@@ -84,12 +105,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_bytes(PAGE.encode(), "text/html; charset=utf-8")
         if p == "/api/recordings":
             items=[]
-            for name in os.listdir(RECORDING_DIR):
-                path=self.safe_path(name)
-                if path and os.path.isfile(path):
-                    st=os.stat(path); items.append({"name":name,"size":st.st_size,"modified":int(st.st_mtime)})
+            for recording_dir in RECORDING_DIRS:
+                if not os.path.isdir(recording_dir): continue
+                for name in os.listdir(recording_dir):
+                    path=self.safe_path(name, [recording_dir])
+                    if path and os.path.isfile(path):
+                        st=os.stat(path); items.append({"name":name,"size":st.st_size,"modified":int(st.st_mtime)})
             items.sort(key=lambda x:x["modified"], reverse=True)
-            free=os.statvfs(RECORDING_DIR); data={"count":len(items),"free_bytes":free.f_bavail*free.f_frsize,"items":items}
+            free=os.statvfs(RECORDING_DIRS[0]); data={"count":len(items),"free_bytes":free.f_bavail*free.f_frsize,"items":items}
             return self.send_bytes(json.dumps(data).encode(), "application/json")
         if p.startswith("/files/"):
             path=self.safe_path(p[len("/files/"):])
@@ -141,12 +164,12 @@ ThreadingHTTPServer(("0.0.0.0", 8081), Handler).serve_forever()
 PY
 
 sudo chmod +x /usr/local/bin/bigirl-recordings-web.py
-sudo tee /etc/bigirl-recordings-web.env >/dev/null <<ENV
-BIGIRL_RECORDING_DIR=$RECORDING_DIR
+sudo tee "$ENV_FILE" >/dev/null <<ENV
+BIGIRL_RECORDING_DIRS=$RECORDING_DIRS
 BIGIRL_DELETE_TOKEN=$TOKEN
 ENV
-sudo chown root:benfobox /etc/bigirl-recordings-web.env
-sudo chmod 640 /etc/bigirl-recordings-web.env
+sudo chown root:benfobox "$ENV_FILE"
+sudo chmod 640 "$ENV_FILE"
 
 sudo tee /etc/systemd/system/bigirl-recordings-web.service >/dev/null <<'SERVICE'
 [Unit]
@@ -173,5 +196,9 @@ sudo systemctl enable --now bigirl-recordings-web.service
 echo
 echo "Recordings manager installed."
 echo "Open: http://192.168.1.27:8081"
-echo "Delete token: $TOKEN"
-echo "Save this token in your password manager."
+if [[ "$NEW_TOKEN" == true ]]; then
+    echo "A new delete token was generated; save it securely."
+    echo "Delete token: $TOKEN"
+else
+    echo "Existing delete token preserved."
+fi

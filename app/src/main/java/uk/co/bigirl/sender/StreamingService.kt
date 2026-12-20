@@ -213,6 +213,14 @@ class StreamingService : Service(), ConnectChecker {
             }
         }
 
+        override fun onUnavailable() {
+            mainHandler.post {
+                if (wifiNetwork == null && state.wantsStreaming) {
+                    updateMessage("Wi-Fi network unavailable")
+                }
+            }
+        }
+
         override fun onLost(network: Network) {
             mainHandler.post {
                 if (wifiNetwork != network) return@post
@@ -343,13 +351,13 @@ class StreamingService : Service(), ConnectChecker {
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .build()
         return runCatching {
-            connectivityManager.registerNetworkCallback(request, wifiCallback)
+            connectivityManager.requestNetwork(request, wifiCallback)
             wifiRequestActive = true
             true
         }.getOrElse { error ->
-            Log.e(TAG, "Could not observe Wi-Fi network", error)
+            Log.e(TAG, "Could not request Wi-Fi network", error)
             releaseCellularHold()
-            updateMessage("Could not observe Wi-Fi network: ${error.message ?: "unknown error"}")
+            updateMessage("Could not request Wi-Fi network: ${error.message ?: "unknown error"}")
             false
         }
     }
