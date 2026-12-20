@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        StreamDiagnostics.install(this)
         setContent { BigIrlV2(service, pipMode) }
     }
 
@@ -445,6 +446,8 @@ private fun LandscapeStudio(
                 selectedProfile = selectedProfile,
                 endpoint = endpoint,
                 selectedTransport = selectedTransport,
+                streamBoxTelemetry = streamBoxTelemetry,
+                phoneNetworkState = phoneNetworkState,
                 transportMenuOpen = transportMenuOpen,
                 profileMenuOpen = profileMenuOpen,
                 controlsOnLeft = controlsOnLeft,
@@ -479,6 +482,8 @@ private fun LandscapeStudio(
                 selectedProfile = selectedProfile,
                 endpoint = endpoint,
                 selectedTransport = selectedTransport,
+                streamBoxTelemetry = streamBoxTelemetry,
+                phoneNetworkState = phoneNetworkState,
                 transportMenuOpen = transportMenuOpen,
                 profileMenuOpen = profileMenuOpen,
                 controlsOnLeft = controlsOnLeft,
@@ -552,6 +557,8 @@ private fun PortraitStudio(
             selectedProfile = selectedProfile,
             endpoint = endpoint,
             selectedTransport = selectedTransport,
+            streamBoxTelemetry = streamBoxTelemetry,
+            phoneNetworkState = phoneNetworkState,
             transportMenuOpen = transportMenuOpen,
             profileMenuOpen = profileMenuOpen,
             controlsOnLeft = controlsOnLeft,
@@ -646,6 +653,8 @@ private fun ControlPanel(
     selectedProfile: StreamProfile,
     endpoint: String,
     selectedTransport: TransportMode,
+    streamBoxTelemetry: StreamBoxTelemetry,
+    phoneNetworkState: PhoneNetworkState,
     transportMenuOpen: Boolean,
     profileMenuOpen: Boolean,
     controlsOnLeft: Boolean,
@@ -741,19 +750,28 @@ private fun ControlPanel(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (selectedTransport == TransportMode.RIST || selectedTransport == TransportMode.RIST_MULTIPATH) {
-            val context = LocalContext.current
-            OutlinedButton(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    val report = service?.ristDiagnosticReport()
-                        ?: RistDiagnostics.report(context, streamState)
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("BIG IRL RIST diagnostic", report))
-                    Toast.makeText(context, "RIST diagnostic copied", Toast.LENGTH_SHORT).show()
-                },
-            ) { Text("COPY RIST DIAGNOSTIC") }
-        }
+        val context = LocalContext.current
+        OutlinedButton(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                val report = StreamDiagnostics.report(
+                    context = context,
+                    state = streamState,
+                    selectedMode = selectedTransport,
+                    selectedEndpoint = endpoint,
+                    selectedProfile = selectedProfile,
+                    network = phoneNetworkState,
+                    telemetry = streamBoxTelemetry,
+                )
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("BIG IRL stream diagnostic", report))
+                Toast.makeText(
+                    context,
+                    "Diagnostic copied. Paste it into the chat.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+        ) { Text("COPY DIAGNOSTIC") }
 
         if (streamState.wantsStreaming) {
             Row(

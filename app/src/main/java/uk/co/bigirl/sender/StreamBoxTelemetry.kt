@@ -17,27 +17,38 @@ data class StreamBoxTelemetry(
     val height: Int = 0,
     val fps: Double = 0.0,
     val nanoTemperatureC: Double = 0.0,
+    val probeStatus: String = "No probe performed",
 )
 
 data class PhoneNetworkState(
     val wifiAvailable: Boolean = false,
     val cellularAvailable: Boolean = false,
     val activeTransport: String = "none",
+    val vpnActive: Boolean = false,
+    val networkSummary: String = "Network details unavailable",
 )
 
 suspend fun fetchStreamBoxTelemetry(): StreamBoxTelemetry = withContext(Dispatchers.IO) {
     val endpoints = listOf(
-        "http://192.168.1.27:8082/status",
-        "http://100.68.249.56:8082/status",
+        "LAN" to "http://192.168.1.27:8082/status",
+        "Tailscale" to "http://100.68.249.56:8082/status",
     )
-    for (endpoint in endpoints) {
+    var lastFailure = "No response from LAN or Tailscale"
+    for ((route, endpoint) in endpoints) {
+        var connection: HttpURLConnection? = null
         try {
-            val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            val probe = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 700
                 readTimeout = 700
                 requestMethod = "GET"
             }
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            connection = probe
+            val responseCode = probe.responseCode
+            if (responseCode !in 200..299) {
+                lastFailure = "$route probe returned HTTP $responseCode"
+                continue
+            }
+            val body = probe.inputStream.bufferedReader().use { it.readText() }
             val json = JSONObject(body)
             return@withContext StreamBoxTelemetry(
                 online = true,
@@ -47,12 +58,15 @@ suspend fun fetchStreamBoxTelemetry(): StreamBoxTelemetry = withContext(Dispatch
                 height = json.optInt("height", 0),
                 fps = json.optDouble("fps", 0.0),
                 nanoTemperatureC = json.optDouble("temperature_c", 0.0),
+                probeStatus = "$route probe succeeded (HTTP $responseCode)",
             )
-        } catch (_: Throwable) {
-            // Try the next safe management route.
+        } catch (error: Exception) {
+            lastFailure = "$route probe failed: ${error.javaClass.simpleName}: ${error.message ?: "no details"}"
+        } finally {
+            connection?.disconnect()
         }
     }
-    StreamBoxTelemetry()
+    StreamBoxTelemetry(probeStatus = lastFailure)
 }
 
 fun readPhoneNetworkState(context: Context): PhoneNetworkState {
@@ -71,12 +85,37 @@ fun readPhoneNetworkState(context: Context): PhoneNetworkState {
     val activeTransport = when {
         activeCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "wifi"
         activeCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "cellular"
+        activeCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true -> "vpn"
         else -> "none"
+    }
+    val networkSummary = manager.allNetworks
+        .mapNotNull { network ->
+            manager.getNetworkCapabilities(network)?.let { capabilities ->
+                val transports = buildList {
+                    if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) add("Wi-Fi")
+                    if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) add("cellular")
+                    if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) add("VPN")
+                    if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) add("Ethernet")
+                    if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH)) add("Bluetooth")
+                }.ifEmpty { listOf("other") }.joinToString("+")
+                val internet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                "${network.networkHandle}: $transports, internet=$internet, validated=$validated"
+            }
+        }
+        .take(12)
+        .joinToString("\n")
+        .ifBlank { "No network capabilities reported" }
+    val vpnActive = manager.allNetworks.any { network ->
+        manager.getNetworkCapabilities(network)
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
     }
 
     return PhoneNetworkState(
         wifiAvailable = wifi,
         cellularAvailable = cellular,
         activeTransport = activeTransport,
+        vpnActive = vpnActive,
+        networkSummary = networkSummary,
     )
 }

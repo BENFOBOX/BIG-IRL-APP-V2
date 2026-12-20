@@ -15,9 +15,10 @@ internal class RistStream(
 
     override fun createSender(endpoint: String): TransportPacketSender {
         val (wifiHandle, cellularHandle) = networkHandles()
-        RistDiagnostics.append(
+        StreamDiagnostics.append(
             appContext,
             "path selection | multipath=$multipath wifi=${wifiHandle ?: 0L} sim=${cellularHandle ?: 0L}",
+            durable = true,
         )
         if (!multipath) {
             val cell = cellularHandle

@@ -41,6 +41,9 @@ class StreamingService : Service(), ConnectChecker {
     private fun updateBondedLinkCount(count: Int) {
         mainHandler.post {
             if (state.transportMode != TransportMode.BONDED_SRT) return@post
+            if (state.bondedLinksConnected != count.coerceIn(0, 2)) {
+                StreamDiagnostics.append(this, "SRT redundancy links changed | ${count.coerceIn(0, 2)}/2")
+            }
             state = state.copy(bondedLinksConnected = count.coerceIn(0, 2))
             if (state.isStreaming && count > 0) {
                 updateMessage("Live over Bonded SRT | ${state.bondedLinksConnected}/2 links")
@@ -58,6 +61,12 @@ class StreamingService : Service(), ConnectChecker {
             if (!state.wantsStreaming) return@post
             val maxLinks = if (state.transportMode == TransportMode.RIST_MULTIPATH) 2 else 1
             val safeMask = mask and 3
+            if (state.ristPathMask != safeMask) {
+                StreamDiagnostics.append(
+                    this,
+                    "RIST paths changed | wifi=${safeMask and 1 != 0} | sim=${safeMask and 2 != 0}",
+                )
+            }
             state = state.copy(
                 ristLinksConnected = Integer.bitCount(safeMask).coerceAtMost(maxLinks),
                 ristPathMask = safeMask,
@@ -88,6 +97,9 @@ class StreamingService : Service(), ConnectChecker {
             if (state.transportMode != TransportMode.SRTLA || !state.wantsStreaming) return@post
             val previousCount = state.srtlaLinksConnected
             val previousTotal = state.srtlaLinksTotal
+            if (previousCount != count || previousTotal != total) {
+                StreamDiagnostics.append(this, "SRTLA receiver links changed | $count/$total")
+            }
             state = state.copy(
                 srtlaLinksConnected = count.coerceIn(0, total),
                 srtlaLinksTotal = total,
@@ -172,6 +184,7 @@ class StreamingService : Service(), ConnectChecker {
         override fun onAvailable(network: Network) {
             mainHandler.post {
                 cellularNetwork = network
+                StreamDiagnostics.append(this, "cellular network available | handle=${network.networkHandle}")
                 if (!state.wantsStreaming) return@post
                 connectNow()
             }
@@ -189,6 +202,7 @@ class StreamingService : Service(), ConnectChecker {
             mainHandler.post {
                 if (cellularNetwork != network) return@post
                 cellularNetwork = null
+                StreamDiagnostics.append(this, "cellular network lost | handle=${network.networkHandle}")
                 if (state.wantsStreaming) {
                     reconnectForNetworkChange("SIM lost")
                 }
@@ -200,6 +214,7 @@ class StreamingService : Service(), ConnectChecker {
         override fun onAvailable(network: Network) {
             mainHandler.post {
                 wifiNetwork = network
+                StreamDiagnostics.append(this, "Wi-Fi network available | handle=${network.networkHandle}")
                 if (
                     state.wantsStreaming &&
                     state.transportMode in setOf(
@@ -213,18 +228,11 @@ class StreamingService : Service(), ConnectChecker {
             }
         }
 
-        override fun onUnavailable() {
-            mainHandler.post {
-                if (wifiNetwork == null && state.wantsStreaming) {
-                    updateMessage("Wi-Fi network unavailable")
-                }
-            }
-        }
-
         override fun onLost(network: Network) {
             mainHandler.post {
                 if (wifiNetwork != network) return@post
                 wifiNetwork = null
+                StreamDiagnostics.append(this, "Wi-Fi network lost | handle=${network.networkHandle}")
                 if (
                     state.wantsStreaming &&
                     state.transportMode in setOf(
@@ -241,7 +249,7 @@ class StreamingService : Service(), ConnectChecker {
 
     override fun onCreate() {
         super.onCreate()
-        RistDiagnostics.append(this, "service created")
+        StreamDiagnostics.append(this, "streaming service created")
 
         createStream(state.transportMode)
         createNotificationChannel()
@@ -351,13 +359,13 @@ class StreamingService : Service(), ConnectChecker {
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .build()
         return runCatching {
-            connectivityManager.requestNetwork(request, wifiCallback)
+            connectivityManager.registerNetworkCallback(request, wifiCallback)
             wifiRequestActive = true
             true
         }.getOrElse { error ->
-            Log.e(TAG, "Could not request Wi-Fi network", error)
+            Log.e(TAG, "Could not observe Wi-Fi network", error)
             releaseCellularHold()
-            updateMessage("Could not request Wi-Fi network: ${error.message ?: "unknown error"}")
+            updateMessage("Could not observe Wi-Fi network: ${error.message ?: "unknown error"}")
             false
         }
     }
@@ -414,8 +422,6 @@ class StreamingService : Service(), ConnectChecker {
         return state
     }
 
-    fun ristDiagnosticReport(): String = RistDiagnostics.report(this, state)
-
     private fun usesRistSessionControl(
         mode: TransportMode,
     ): Boolean =
@@ -454,7 +460,7 @@ class StreamingService : Service(), ConnectChecker {
                     "StreamBox session $command failed",
                     error,
                 )
-                RistDiagnostics.append(
+                StreamDiagnostics.append(
                     this,
                     "StreamBox session $command failed | " +
                         (error.message ?: error.javaClass.simpleName),
@@ -860,9 +866,6 @@ class StreamingService : Service(), ConnectChecker {
         endpoint: String,
     ): Boolean {
         val clean = endpoint.trim()
-        if (mode == TransportMode.RIST || mode == TransportMode.RIST_MULTIPATH) {
-            RistDiagnostics.append(this, "start requested | mode=$mode endpoint=$clean")
-        }
 
         /*
          * Use java.net.URI instead of the previous
@@ -899,6 +902,7 @@ class StreamingService : Service(), ConnectChecker {
         }
 
         if (!validEndpoint) {
+            StreamDiagnostics.append(this, "start rejected: invalid destination | mode=${mode.name}")
             val example = when (mode) {
                 TransportMode.SINGLE_SRT -> "srt://host:port/streamid"
                 TransportMode.RIST, TransportMode.RIST_MULTIPATH -> "rist://host:port"
@@ -912,6 +916,7 @@ class StreamingService : Service(), ConnectChecker {
         if (mode != state.transportMode && !selectTransport(mode)) return false
 
         if (!state.isPrepared) {
+            StreamDiagnostics.append(this, "start rejected: preview is not prepared | mode=${mode.name}")
             updateMessage(
                 "Start camera preview first",
             )
@@ -925,7 +930,7 @@ class StreamingService : Service(), ConnectChecker {
         if (!holdNetworksWhileStreaming(mode)) return false
 
         if (usesRistSessionControl(mode) && !sendStreamBoxSessionCommand("start")) {
-            RistDiagnostics.append(
+            StreamDiagnostics.append(
                 this,
                 "StreamBox start control unavailable; continuing transport test",
             )
@@ -944,6 +949,7 @@ class StreamingService : Service(), ConnectChecker {
             srtlaLinksTotal = 0,
             requestedBitrateKbps = state.profile.videoBitrate / 1000L,
         )
+        StreamDiagnostics.markAttempt(this, active = true, mode = mode, endpoint = clean)
 
         val started = connectNow()
         return started
@@ -958,6 +964,11 @@ class StreamingService : Service(), ConnectChecker {
         }
 
         if (!hasRequiredNetworks(state.transportMode)) {
+            StreamDiagnostics.append(
+                this,
+                "waiting for required network | mode=${state.transportMode.name} | " +
+                    "wifi=${wifiNetwork?.networkHandle ?: 0L} | sim=${cellularNetwork?.networkHandle ?: 0L}",
+            )
             state = state.copy(
                 isStreaming = false,
                 isReconnecting = true,
@@ -995,6 +1006,12 @@ class StreamingService : Service(), ConnectChecker {
             updateMessage(message)
 
             Log.i(TAG, "Starting ${state.transportMode.label}: ${state.endpoint}")
+            StreamDiagnostics.append(
+                this,
+                "connect begin | mode=${state.transportMode.name} | " +
+                    "wifi=${wifiNetwork?.networkHandle ?: 0L} | sim=${cellularNetwork?.networkHandle ?: 0L}",
+                durable = true,
+            )
 
             val outputEndpoint = if (state.transportMode == TransportMode.SRTLA) {
                 startSrtlaProxy(state.endpoint)
@@ -1008,9 +1025,11 @@ class StreamingService : Service(), ConnectChecker {
             true
         } catch (error: Throwable) {
             Log.e(TAG, "${state.transportMode.label} start failed", error)
-            if (state.transportMode == TransportMode.RIST || state.transportMode == TransportMode.RIST_MULTIPATH) {
-                RistDiagnostics.append(this, "start failed | ${error.javaClass.simpleName}: ${error.message}")
-            }
+            StreamDiagnostics.append(
+                this,
+                "start failed | ${error.javaClass.simpleName}: ${error.message}",
+                durable = true,
+            )
 
             scheduleReconnect(
                 error.message
@@ -1169,6 +1188,14 @@ class StreamingService : Service(), ConnectChecker {
         val finaliseRistRecording =
             state.wantsStreaming &&
                 usesRistSessionControl(state.transportMode)
+        if (state.wantsStreaming && state.endpoint.isNotBlank()) {
+            StreamDiagnostics.markAttempt(
+                this,
+                active = false,
+                mode = state.transportMode,
+                endpoint = state.endpoint,
+            )
+        }
 
         userStopping = true
 
@@ -1220,6 +1247,9 @@ class StreamingService : Service(), ConnectChecker {
     private fun updateMessage(
         message: String,
     ) {
+        if (state.message != message) {
+            StreamDiagnostics.append(this, "${state.transportMode.name} | $message")
+        }
         state = state.copy(
             message = message,
         )
@@ -1241,6 +1271,7 @@ class StreamingService : Service(), ConnectChecker {
             TAG,
             "Connection started: $url",
         )
+        StreamDiagnostics.append(this, "connection started | mode=${state.transportMode.name}")
 
         if (state.wantsStreaming) {
             updateMessage("Connecting over ${state.transportMode.label}")
@@ -1249,9 +1280,10 @@ class StreamingService : Service(), ConnectChecker {
 
     override fun onConnectionSuccess() {
         Log.i(TAG, "${state.transportMode.label} connected")
-        if (state.transportMode == TransportMode.RIST || state.transportMode == TransportMode.RIST_MULTIPATH) {
-            RistDiagnostics.append(this, "connected | links=${state.ristLinksConnected}")
-        }
+        StreamDiagnostics.append(
+            this,
+            "connected | mode=${state.transportMode.name} | links=${state.bondedLinksConnected}/${state.srtlaLinksConnected}/${state.ristLinksConnected}",
+        )
         if (state.transportMode != TransportMode.SRTLA) retryIndex = 0
         state = state.copy(isStreaming = true, isReconnecting = false)
         val connectedMessage = if (state.transportMode == TransportMode.BONDED_SRT) {
@@ -1288,9 +1320,11 @@ class StreamingService : Service(), ConnectChecker {
             }
 
         Log.e(TAG, "${state.transportMode.label} connection failed: $detail")
-        if (state.transportMode == TransportMode.RIST || state.transportMode == TransportMode.RIST_MULTIPATH) {
-            RistDiagnostics.append(this, "connection failed | $detail")
-        }
+        StreamDiagnostics.append(
+            this,
+            "connection failed | mode=${state.transportMode.name} | $detail",
+            durable = true,
+        )
 
         state = state.copy(
             isStreaming = false,
@@ -1354,6 +1388,7 @@ class StreamingService : Service(), ConnectChecker {
             TAG,
             "${state.transportMode.label} disconnected",
         )
+        StreamDiagnostics.append(this, "disconnected | mode=${state.transportMode.name}")
 
         state = state.copy(
             isStreaming = false,
@@ -1375,12 +1410,14 @@ class StreamingService : Service(), ConnectChecker {
     }
 
     override fun onAuthError() {
+        StreamDiagnostics.append(this, "authentication failed | mode=${state.transportMode.name}")
         updateMessage(
             "Authentication failed",
         )
     }
 
     override fun onAuthSuccess() {
+        StreamDiagnostics.append(this, "authentication succeeded | mode=${state.transportMode.name}")
         updateMessage(
             "Authenticated",
         )
@@ -1394,6 +1431,15 @@ class StreamingService : Service(), ConnectChecker {
     }
 
     override fun onDestroy() {
+        if (state.wantsStreaming && state.endpoint.isNotBlank()) {
+            StreamDiagnostics.markAttempt(
+                this,
+                active = false,
+                mode = state.transportMode,
+                endpoint = state.endpoint,
+            )
+        }
+        StreamDiagnostics.append(this, "streaming service destroyed")
         userStopping = true
 
         cancelRetry()
