@@ -224,8 +224,20 @@ def main():
         f"-DSRTLA_LIBRARY={srtla_library}",
     ])
     run(["cmake", "--build", str(srt_build), "--target", "bigirl_srt_transport", "--parallel"])
+    srt_transport_library = srt_build / "libbigirl_srt_transport.so"
+    dynamic_entries = subprocess.run(
+        [str(ndk_bin / "llvm-readelf"), "--dynamic", str(srt_transport_library)],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    if "Shared library: [libsrtla_android.so]" not in dynamic_entries:
+        raise RuntimeError(
+            "The bonded SRT library must depend on libsrtla_android.so by name, "
+            "not by a build-machine path"
+        )
     shutil.copy2(
-        srt_build / "libbigirl_srt_transport.so",
+        srt_transport_library,
         output / "libbigirl_srt_transport.so",
     )
     shutil.copy2(srtla_library, output / "libsrtla_android.so")
