@@ -139,6 +139,7 @@ internal object StreamDiagnostics {
         val lastAttempt = preferences.getString(KEY_LAST_ATTEMPT, "none").orEmpty()
         val previousInterrupted = preferences.getBoolean(KEY_PREVIOUS_INTERRUPTED, false)
         val runtime = Runtime.getRuntime()
+        val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
         val ristTrace = if (
             selectedMode == TransportMode.RIST ||
             selectedMode == TransportMode.RIST_MULTIPATH ||
@@ -154,7 +155,7 @@ internal object StreamDiagnostics {
         buildString {
             appendLine("BIG IRL APP V2 - Stream diagnostic")
             appendLine("Generated: ${clock.format(Date())}")
-            appendLine("App: ${BuildConfig.APPLICATION_ID} ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            appendLine("App: ${context.packageName} ${packageInfo.versionName} (${packageInfo.versionCode})")
             appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("Uptime: ${SystemClock.elapsedRealtime() / 1_000}s")

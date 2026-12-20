@@ -184,7 +184,7 @@ class StreamingService : Service(), ConnectChecker {
         override fun onAvailable(network: Network) {
             mainHandler.post {
                 cellularNetwork = network
-                StreamDiagnostics.append(this, "cellular network available | handle=${network.networkHandle}")
+                StreamDiagnostics.append(this@StreamingService, "cellular network available | handle=${network.networkHandle}")
                 if (!state.wantsStreaming) return@post
                 connectNow()
             }
@@ -202,7 +202,7 @@ class StreamingService : Service(), ConnectChecker {
             mainHandler.post {
                 if (cellularNetwork != network) return@post
                 cellularNetwork = null
-                StreamDiagnostics.append(this, "cellular network lost | handle=${network.networkHandle}")
+                StreamDiagnostics.append(this@StreamingService, "cellular network lost | handle=${network.networkHandle}")
                 if (state.wantsStreaming) {
                     reconnectForNetworkChange("SIM lost")
                 }
@@ -214,7 +214,7 @@ class StreamingService : Service(), ConnectChecker {
         override fun onAvailable(network: Network) {
             mainHandler.post {
                 wifiNetwork = network
-                StreamDiagnostics.append(this, "Wi-Fi network available | handle=${network.networkHandle}")
+                StreamDiagnostics.append(this@StreamingService, "Wi-Fi network available | handle=${network.networkHandle}")
                 if (
                     state.wantsStreaming &&
                     state.transportMode in setOf(
@@ -232,7 +232,7 @@ class StreamingService : Service(), ConnectChecker {
             mainHandler.post {
                 if (wifiNetwork != network) return@post
                 wifiNetwork = null
-                StreamDiagnostics.append(this, "Wi-Fi network lost | handle=${network.networkHandle}")
+                StreamDiagnostics.append(this@StreamingService, "Wi-Fi network lost | handle=${network.networkHandle}")
                 if (
                     state.wantsStreaming &&
                     state.transportMode in setOf(
