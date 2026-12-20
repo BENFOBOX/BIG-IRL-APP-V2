@@ -231,7 +231,13 @@ internal object StreamDiagnostics {
         }
 
     private fun safeEndpoint(value: String): String {
-        val uri = runCatching { URI(value.trim()) }.getOrNull()
+        val trimmed = value.trim()
+        if (trimmed.startsWith("srt-bond://", ignoreCase = true)) {
+            val config = BondingConfig.parseEndpoint(trimmed)
+                ?: return "srt-bond://unparseable destination"
+            return "srt-bond://${config.host}:${config.wifiPort},${config.cellularPort}"
+        }
+        val uri = runCatching { URI(trimmed) }.getOrNull()
             ?: return "unparseable destination"
         val scheme = uri.scheme ?: return "unparseable destination"
         val host = uri.host ?: return "$scheme://unparseable destination"

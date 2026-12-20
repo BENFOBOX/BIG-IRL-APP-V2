@@ -86,6 +86,15 @@ static void destroy_sender(JNIEnv *env, BondedSender *sender) {
   free(sender);
 }
 
+static jlong throw_start_error(JNIEnv *env, const char *message) {
+  jclass exception_class = (*env)->FindClass(env, "java/lang/IllegalStateException");
+  if (exception_class != NULL) {
+    (*env)->ThrowNew(env, exception_class, message);
+    (*env)->DeleteLocalRef(env, exception_class);
+  }
+  return 0;
+}
+
 JNIEXPORT jlong JNICALL
 Java_uk_co_bigirl_sender_SrtBondedNative_createNative(
     JNIEnv *env,
@@ -186,8 +195,24 @@ Java_uk_co_bigirl_sender_SrtBondedNative_createNative(
   (*env)->ReleaseStringUTFChars(env, stream_id, stream_id_text);
   if (connect_result == SRT_ERROR ||
       (members[0].errorcode != SRT_SUCCESS && members[1].errorcode != SRT_SUCCESS)) {
+    int system_error = 0;
+    int srt_error = srt_getlasterror(&system_error);
+    const char *srt_error_text = srt_getlasterror_str();
+    char message[512];
+    snprintf(
+        message,
+        sizeof(message),
+        "SRT broadcast connect failed: result=%d, Wi-Fi member=%d, SIM member=%d; "
+        "SRT error %d (%s), system error %d (%s)",
+        connect_result,
+        members[0].errorcode,
+        members[1].errorcode,
+        srt_error,
+        srt_error_text != NULL ? srt_error_text : "unknown",
+        system_error,
+        strerror(system_error));
     destroy_sender(env, sender);
-    return 0;
+    return throw_start_error(env, message);
   }
 
   if (clock_gettime(CLOCK_MONOTONIC, &sender->started_at) != 0) {
