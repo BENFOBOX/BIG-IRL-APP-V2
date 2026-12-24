@@ -55,11 +55,11 @@ class StreamingService : Service(), ConnectChecker {
 
     private fun updateRistLinkMask(mask: Int) {
         mainHandler.post {
-            if (state.transportMode !in setOf(TransportMode.RIST, TransportMode.RIST_MULTIPATH)) {
+            if (!state.transportMode.isRist) {
                 return@post
             }
             if (!state.wantsStreaming) return@post
-            val maxLinks = if (state.transportMode == TransportMode.RIST_MULTIPATH) 2 else 1
+            val maxLinks = state.transportMode.networkPaths?.maxPaths ?: 1
             val safeMask = mask and 3
             if (state.ristPathMask != safeMask) {
                 StreamDiagnostics.append(
@@ -85,16 +85,17 @@ class StreamingService : Service(), ConnectChecker {
     private fun ristPathSummary(): String {
         val wifi = if (state.ristPathMask and 1 != 0) "up" else "down"
         val sim = if (state.ristPathMask and 2 != 0) "up" else "down"
-        return if (state.transportMode == TransportMode.RIST) {
-            "SIM $sim"
-        } else {
-            "Wi-Fi $wifi | SIM $sim"
+        return when (state.transportMode.networkPaths) {
+            NetworkPathSelection.WIFI_ONLY -> "Wi-Fi $wifi"
+            NetworkPathSelection.SIM_ONLY -> "SIM $sim"
+            NetworkPathSelection.WIFI_AND_SIM -> "Wi-Fi $wifi | SIM $sim"
+            null -> "No selected network"
         }
     }
 
     private fun updateSrtlaLinkCount(count: Int, total: Int) {
         mainHandler.post {
-            if (state.transportMode != TransportMode.SRTLA || !state.wantsStreaming) return@post
+            if (!state.transportMode.isSrtla || !state.wantsStreaming) return@post
             val previousCount = state.srtlaLinksConnected
             val previousTotal = state.srtlaLinksTotal
             if (previousCount != count || previousTotal != total) {
@@ -185,6 +186,10 @@ class StreamingService : Service(), ConnectChecker {
             mainHandler.post {
                 cellularNetwork = network
                 StreamDiagnostics.append(this@StreamingService, "cellular network available | handle=${network.networkHandle}")
+                if (
+                    state.transportMode != TransportMode.SINGLE_SRT &&
+                    !state.transportMode.usesCellularPath
+                ) return@post
                 if (!state.wantsStreaming) return@post
                 connectNow()
             }
@@ -203,7 +208,11 @@ class StreamingService : Service(), ConnectChecker {
                 if (cellularNetwork != network) return@post
                 cellularNetwork = null
                 StreamDiagnostics.append(this@StreamingService, "cellular network lost | handle=${network.networkHandle}")
-                if (state.wantsStreaming) {
+                if (
+                    state.wantsStreaming &&
+                    (state.transportMode == TransportMode.SINGLE_SRT ||
+                        state.transportMode.usesCellularPath)
+                ) {
                     reconnectForNetworkChange("SIM lost")
                 }
             }
@@ -215,14 +224,7 @@ class StreamingService : Service(), ConnectChecker {
             mainHandler.post {
                 wifiNetwork = network
                 StreamDiagnostics.append(this@StreamingService, "Wi-Fi network available | handle=${network.networkHandle}")
-                if (
-                    state.wantsStreaming &&
-                    state.transportMode in setOf(
-                        TransportMode.BONDED_SRT,
-                        TransportMode.SRTLA,
-                        TransportMode.RIST_MULTIPATH,
-                    )
-                ) {
+                if (state.wantsStreaming && state.transportMode.usesWifiPath) {
                     connectNow()
                 }
             }
@@ -233,14 +235,7 @@ class StreamingService : Service(), ConnectChecker {
                 if (wifiNetwork != network) return@post
                 wifiNetwork = null
                 StreamDiagnostics.append(this@StreamingService, "Wi-Fi network lost | handle=${network.networkHandle}")
-                if (
-                    state.wantsStreaming &&
-                    state.transportMode in setOf(
-                        TransportMode.BONDED_SRT,
-                        TransportMode.SRTLA,
-                        TransportMode.RIST_MULTIPATH,
-                    )
-                ) {
+                if (state.wantsStreaming && state.transportMode.usesWifiPath) {
                     reconnectForNetworkChange("Wi-Fi lost")
                 }
             }
@@ -258,21 +253,20 @@ class StreamingService : Service(), ConnectChecker {
     private fun createStream(mode: TransportMode) {
         stream = when (mode) {
             TransportMode.SINGLE_SRT -> GenericStream(applicationContext, this)
-            TransportMode.RIST -> RistStream(
+            TransportMode.RIST_WIFI, TransportMode.RIST, TransportMode.RIST_MULTIPATH -> RistStream(
                 applicationContext,
                 this,
-                { Pair(null, cellularNetwork?.networkHandle) },
-                multipath = false,
+                {
+                    Pair(
+                        wifiNetwork?.networkHandle.takeIf { mode.usesWifiPath },
+                        cellularNetwork?.networkHandle.takeIf { mode.usesCellularPath },
+                    )
+                },
+                pathSelection = checkNotNull(mode.networkPaths),
                 onLinkMaskChanged = ::updateRistLinkMask,
             )
-            TransportMode.RIST_MULTIPATH -> RistStream(
-                applicationContext,
-                this,
-                { Pair(wifiNetwork?.networkHandle, cellularNetwork?.networkHandle) },
-                multipath = true,
-                onLinkMaskChanged = ::updateRistLinkMask,
-            )
-            TransportMode.SRTLA -> GenericStream(applicationContext, this)
+            TransportMode.SRTLA_WIFI, TransportMode.SRTLA_SIM, TransportMode.SRTLA ->
+                GenericStream(applicationContext, this)
             TransportMode.BONDED_SRT -> SrtBondedStream(
                 applicationContext,
                 this,
@@ -344,15 +338,18 @@ class StreamingService : Service(), ConnectChecker {
     }
 
     private fun holdNetworksWhileStreaming(mode: TransportMode): Boolean {
-        if (!holdCellularWhileStreaming()) return false
-        if (
-            mode !in setOf(
-                TransportMode.BONDED_SRT,
-                TransportMode.SRTLA,
-                TransportMode.RIST_MULTIPATH,
-            ) ||
-            wifiRequestActive
-        ) return true
+        val needsCellular = mode == TransportMode.SINGLE_SRT || mode.usesCellularPath
+        val needsWifi = mode.usesWifiPath
+        if (needsCellular) {
+            if (!holdCellularWhileStreaming()) return false
+        } else if (cellularRequestActive) {
+            releaseCellularHold()
+        }
+        if (!needsWifi) {
+            if (wifiRequestActive) releaseWifiHold()
+            return true
+        }
+        if (wifiRequestActive) return true
 
         val request = android.net.NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -405,8 +402,13 @@ class StreamingService : Service(), ConnectChecker {
         when (mode) {
             TransportMode.SINGLE_SRT, TransportMode.RIST -> cellularNetwork != null
             TransportMode.BONDED_SRT -> cellularNetwork != null && wifiNetwork != null
-            TransportMode.SRTLA, TransportMode.RIST_MULTIPATH ->
-                cellularNetwork != null || wifiNetwork != null
+            else -> when (mode.networkPaths) {
+                NetworkPathSelection.WIFI_ONLY -> wifiNetwork != null
+                NetworkPathSelection.SIM_ONLY -> cellularNetwork != null
+                NetworkPathSelection.WIFI_AND_SIM ->
+                    wifiNetwork != null || cellularNetwork != null
+                null -> false
+            }
         }
 
     fun addListener(listener: Listener) {
@@ -424,9 +426,7 @@ class StreamingService : Service(), ConnectChecker {
 
     private fun usesRistSessionControl(
         mode: TransportMode,
-    ): Boolean =
-        mode == TransportMode.RIST ||
-            mode == TransportMode.RIST_MULTIPATH
+    ): Boolean = mode.isRist
 
     private fun sendStreamBoxSessionCommand(
         command: String,
@@ -884,30 +884,32 @@ class StreamingService : Service(), ConnectChecker {
                 java.net.URI(clean)
             }.getOrNull()
 
-        val validEndpoint = when (mode) {
-            TransportMode.SINGLE_SRT ->
+        val validEndpoint = when {
+            mode == TransportMode.SINGLE_SRT ->
                 parsedEndpoint?.scheme.equals(mode.scheme, ignoreCase = true) &&
                     !parsedEndpoint?.host.isNullOrBlank() &&
                     (parsedEndpoint?.port ?: -1) in 1..65535 &&
                     !parsedEndpoint?.path.isNullOrBlank() &&
                     parsedEndpoint?.path != "/"
-            TransportMode.RIST, TransportMode.RIST_MULTIPATH ->
+            mode.isRist ->
                 parsedEndpoint?.scheme.equals(mode.scheme, ignoreCase = true) &&
                     !parsedEndpoint?.host.isNullOrBlank() &&
                     (parsedEndpoint?.port ?: -1) in 1..65535
-            TransportMode.BONDED_SRT ->
+            mode == TransportMode.BONDED_SRT ->
                 BondingConfig.parseEndpoint(clean) != null
-            TransportMode.SRTLA ->
+            mode.isSrtla ->
                 SrtlaConfig.parseEndpoint(clean) != null
+            else -> false
         }
 
         if (!validEndpoint) {
             StreamDiagnostics.append(this, "start rejected: invalid destination | mode=${mode.name}")
-            val example = when (mode) {
-                TransportMode.SINGLE_SRT -> "srt://host:port/streamid"
-                TransportMode.RIST, TransportMode.RIST_MULTIPATH -> "rist://host:port"
-                TransportMode.BONDED_SRT -> BondingConfig().endpoint
-                TransportMode.SRTLA -> TransportMode.SRTLA.defaultEndpoint
+            val example = when {
+                mode == TransportMode.SINGLE_SRT -> "srt://host:port/streamid"
+                mode.isRist -> "rist://host:port"
+                mode == TransportMode.BONDED_SRT -> BondingConfig().endpoint
+                mode.isSrtla -> mode.defaultEndpoint
+                else -> mode.defaultEndpoint
             }
             updateMessage("Use $example (IPv6 must use [brackets])")
             return false
@@ -974,11 +976,15 @@ class StreamingService : Service(), ConnectChecker {
                 isReconnecting = true,
                 bitrateKbps = 0,
             )
-            val reason = when (state.transportMode) {
-                TransportMode.SINGLE_SRT, TransportMode.RIST -> "Waiting for SIM network"
-                TransportMode.BONDED_SRT -> "Waiting for Wi-Fi and SIM networks"
-                TransportMode.SRTLA, TransportMode.RIST_MULTIPATH ->
-                    "Waiting for Wi-Fi or SIM network"
+            val reason = when {
+                state.transportMode == TransportMode.SINGLE_SRT ||
+                    state.transportMode.networkPaths == NetworkPathSelection.SIM_ONLY ->
+                    "Waiting for SIM network"
+                state.transportMode == TransportMode.BONDED_SRT ->
+                    "Waiting for Wi-Fi and SIM networks"
+                state.transportMode.networkPaths == NetworkPathSelection.WIFI_ONLY ->
+                    "Waiting for Wi-Fi network"
+                else -> "Waiting for Wi-Fi or SIM network"
             }
             updateMessage(reason)
             return true
@@ -1013,7 +1019,7 @@ class StreamingService : Service(), ConnectChecker {
                 durable = true,
             )
 
-            val outputEndpoint = if (state.transportMode == TransportMode.SRTLA) {
+            val outputEndpoint = if (state.transportMode.isSrtla) {
                 startSrtlaProxy(state.endpoint)
             } else {
                 state.endpoint
@@ -1043,15 +1049,18 @@ class StreamingService : Service(), ConnectChecker {
     private fun startSrtlaProxy(endpoint: String): String {
         val config = SrtlaConfig.parseEndpoint(endpoint)
             ?: throw IllegalArgumentException("Invalid SRTLA destination")
-        val wifiIp = wifiNetwork?.let(::networkAddress)
-        val cellularIp = cellularNetwork?.let(::networkAddress)
+        val pathSelection = checkNotNull(state.transportMode.networkPaths)
+        val selectedWifi = wifiNetwork.takeIf { pathSelection.usesWifi }
+        val selectedCellular = cellularNetwork.takeIf { pathSelection.usesCellular }
+        val wifiIp = selectedWifi?.let(::networkAddress)
+        val cellularIp = selectedCellular?.let(::networkAddress)
         val proxy = SrtlaProxy(
             applicationContext,
             config,
             wifiIp,
-            wifiIp?.let { wifiNetwork?.networkHandle },
+            wifiIp?.let { selectedWifi?.networkHandle },
             cellularIp,
-            cellularIp?.let { cellularNetwork?.networkHandle },
+            cellularIp?.let { selectedCellular?.networkHandle },
         )
         state = state.copy(
             srtlaLinksConnected = 0,
@@ -1284,14 +1293,14 @@ class StreamingService : Service(), ConnectChecker {
             this,
             "connected | mode=${state.transportMode.name} | links=${state.bondedLinksConnected}/${state.srtlaLinksConnected}/${state.ristLinksConnected}",
         )
-        if (state.transportMode != TransportMode.SRTLA) retryIndex = 0
+        if (!state.transportMode.isSrtla) retryIndex = 0
         state = state.copy(isStreaming = true, isReconnecting = false)
         val connectedMessage = if (state.transportMode == TransportMode.BONDED_SRT) {
             "Live over Bonded SRT | ${state.bondedLinksConnected}/2 links"
-        } else if (state.transportMode in setOf(TransportMode.RIST, TransportMode.RIST_MULTIPATH)) {
-            val maxLinks = if (state.transportMode == TransportMode.RIST_MULTIPATH) 2 else 1
+        } else if (state.transportMode.isRist) {
+            val maxLinks = state.transportMode.networkPaths?.maxPaths ?: 1
             "Live over RIST | ${ristPathSummary()} | ${state.ristLinksConnected}/$maxLinks links"
-        } else if (state.transportMode == TransportMode.SRTLA) {
+        } else if (state.transportMode.isSrtla) {
             "Local SRT connected | SRTLA receiver links ${state.srtlaLinksConnected}/${state.srtlaLinksTotal}"
         } else {
             "Live over ${state.transportMode.label}"
@@ -1353,14 +1362,10 @@ class StreamingService : Service(), ConnectChecker {
         state = state.copy(
             message = if (state.isStreaming && state.transportMode == TransportMode.BONDED_SRT) {
                 "Bonded SRT | ${state.bondedLinksConnected}/2 links | Sending ${bitrate / 1000} Kbps"
-            } else if (state.isStreaming && state.transportMode == TransportMode.SRTLA) {
+            } else if (state.isStreaming && state.transportMode.isSrtla) {
                 "SRTLA | ${state.srtlaLinksConnected}/${state.srtlaLinksTotal} receiver links | Sending ${bitrate / 1000} Kbps"
-            } else if (state.isStreaming && state.transportMode in setOf(
-                    TransportMode.RIST,
-                    TransportMode.RIST_MULTIPATH,
-                )
-            ) {
-                val maxLinks = if (state.transportMode == TransportMode.RIST_MULTIPATH) 2 else 1
+            } else if (state.isStreaming && state.transportMode.isRist) {
+                val maxLinks = state.transportMode.networkPaths?.maxPaths ?: 1
                 "RIST | ${ristPathSummary()} | ${state.ristLinksConnected}/$maxLinks links | Sending ${bitrate / 1000} Kbps"
             } else if (state.isStreaming) {
                 "Sending ${bitrate / 1000} Kbps"

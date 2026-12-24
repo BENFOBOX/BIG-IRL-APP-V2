@@ -140,12 +140,7 @@ internal object StreamDiagnostics {
         val previousInterrupted = preferences.getBoolean(KEY_PREVIOUS_INTERRUPTED, false)
         val runtime = Runtime.getRuntime()
         val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-        val ristTrace = if (
-            selectedMode == TransportMode.RIST ||
-            selectedMode == TransportMode.RIST_MULTIPATH ||
-            state.transportMode == TransportMode.RIST ||
-            state.transportMode == TransportMode.RIST_MULTIPATH
-        ) {
+        val ristTrace = if (selectedMode.isRist || state.transportMode.isRist) {
             runCatching { RistNative.diagnosticNative().orEmpty() }
                 .getOrElse { "RIST native trace unavailable: ${it.javaClass.simpleName}" }
         } else {

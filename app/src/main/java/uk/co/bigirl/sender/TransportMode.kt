@@ -1,11 +1,24 @@
 package uk.co.bigirl.sender
 
+enum class NetworkPathSelection(
+    val usesWifi: Boolean,
+    val usesCellular: Boolean,
+) {
+    WIFI_ONLY(usesWifi = true, usesCellular = false),
+    SIM_ONLY(usesWifi = false, usesCellular = true),
+    WIFI_AND_SIM(usesWifi = true, usesCellular = true);
+
+    val maxPaths: Int
+        get() = if (usesWifi && usesCellular) 2 else 1
+}
+
 enum class TransportMode(
     val label: String,
     val scheme: String,
     val defaultEndpoint: String,
     val destinationLabel: String,
     val destinationHelp: String,
+    val networkPaths: NetworkPathSelection? = null,
 ) {
     SINGLE_SRT(
         label = "SRT | Single connection (current network)",
@@ -20,20 +33,47 @@ enum class TransportMode(
         defaultEndpoint = BondingConfig().endpoint,
         destinationLabel = "Bonded SRT destinations",
         destinationHelp = "Broadcasts duplicate packets to the Wi-Fi and SIM SRT group members; this adds redundancy, not bandwidth.",
+        networkPaths = NetworkPathSelection.WIFI_AND_SIM,
     ),
-    SRTLA(
-        label = "SRTLA bonding | Wi-Fi + SIM",
+    SRTLA_WIFI(
+        label = "SRTLA | Wi-Fi only",
         scheme = "srtla",
         defaultEndpoint = "srtla://145.40.153.191:10012?streamid=live",
         destinationLabel = "SRTLA receiver",
-        destinationHelp = "SRTLA2 bonds SRT traffic over the available Wi-Fi and SIM paths; requires the SRTLA receiver on the Nano.",
+        destinationHelp = "Tests SRTLA using only the Wi-Fi network; requires the SRTLA receiver on the Nano.",
+        networkPaths = NetworkPathSelection.WIFI_ONLY,
     ),
-    RIST(
-        label = "RIST | Single path (SIM)",
+    SRTLA_SIM(
+        label = "SRTLA | SIM only",
+        scheme = "srtla",
+        defaultEndpoint = "srtla://145.40.153.191:10012?streamid=live",
+        destinationLabel = "SRTLA receiver",
+        destinationHelp = "Tests SRTLA using only the SIM network; requires the SRTLA receiver on the Nano.",
+        networkPaths = NetworkPathSelection.SIM_ONLY,
+    ),
+    SRTLA(
+        label = "SRTLA | Wi-Fi + SIM",
+        scheme = "srtla",
+        defaultEndpoint = "srtla://145.40.153.191:10012?streamid=live",
+        destinationLabel = "SRTLA receiver",
+        destinationHelp = "Tests SRTLA using Wi-Fi and SIM when available; requires the SRTLA receiver on the Nano.",
+        networkPaths = NetworkPathSelection.WIFI_AND_SIM,
+    ),
+    RIST_WIFI(
+        label = "RIST Main | Wi-Fi only",
         scheme = "rist",
         defaultEndpoint = "rist://[2a0e:cb01:e9:cf00:4ab0:2dff:fe2f:610e]:11000",
         destinationLabel = "RIST destination",
-        destinationHelp = "Use an address reachable on SIM; StreamBox RIST listens on UDP 11000.",
+        destinationHelp = "Tests RIST Main using only Wi-Fi; StreamBox RIST listens on UDP 11000.",
+        networkPaths = NetworkPathSelection.WIFI_ONLY,
+    ),
+    RIST(
+        label = "RIST Main | SIM only",
+        scheme = "rist",
+        defaultEndpoint = "rist://[2a0e:cb01:e9:cf00:4ab0:2dff:fe2f:610e]:11000",
+        destinationLabel = "RIST destination",
+        destinationHelp = "Tests RIST Main using only SIM; StreamBox RIST listens on UDP 11000.",
+        networkPaths = NetworkPathSelection.SIM_ONLY,
     ),
     RIST_MULTIPATH(
         label = "RIST Main | Wi-Fi + SIM (multipath)",
@@ -41,5 +81,18 @@ enum class TransportMode(
         defaultEndpoint = "rist://[2a0e:cb01:e9:cf00:4ab0:2dff:fe2f:610e]:11000",
         destinationLabel = "RIST multipath destination",
         destinationHelp = "Use a public address reachable on both paths; Tailscale-only IPs cannot verify Wi-Fi + SIM bonding.",
-    ),
+        networkPaths = NetworkPathSelection.WIFI_AND_SIM,
+    );
+
+    val isSrtla: Boolean
+        get() = scheme == "srtla"
+
+    val isRist: Boolean
+        get() = scheme == "rist"
+
+    val usesWifiPath: Boolean
+        get() = networkPaths?.usesWifi == true
+
+    val usesCellularPath: Boolean
+        get() = networkPaths?.usesCellular == true
 }

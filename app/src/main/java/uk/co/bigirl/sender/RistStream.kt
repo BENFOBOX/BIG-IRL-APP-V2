@@ -7,7 +7,7 @@ internal class RistStream(
     context: Context,
     connectChecker: ConnectChecker,
     private val networkHandles: () -> Pair<Long?, Long?>,
-    private val multipath: Boolean,
+    private val pathSelection: NetworkPathSelection,
     private val onLinkMaskChanged: (Int) -> Unit,
 ) : MpegTsStream(context, connectChecker) {
 
@@ -15,24 +15,31 @@ internal class RistStream(
 
     override fun createSender(endpoint: String): TransportPacketSender {
         val (wifiHandle, cellularHandle) = networkHandles()
+        val selectedWifiHandle = wifiHandle.takeIf { pathSelection.usesWifi }
+        val selectedCellularHandle = cellularHandle.takeIf { pathSelection.usesCellular }
         StreamDiagnostics.append(
             appContext,
-            "path selection | multipath=$multipath wifi=${wifiHandle ?: 0L} sim=${cellularHandle ?: 0L}",
+            "path selection | ${pathSelection.name} " +
+                "wifi=${selectedWifiHandle ?: 0L} sim=${selectedCellularHandle ?: 0L}",
             durable = true,
         )
-        if (!multipath) {
-            val cell = cellularHandle
-                ?: throw IllegalStateException("Cellular network is unavailable")
-            return createRistSender(endpoint, null, cell)
-        }
-
-        if (wifiHandle == null && cellularHandle == null) {
-            throw IllegalStateException("No network is available for RIST")
+        when (pathSelection) {
+            NetworkPathSelection.WIFI_ONLY -> checkNotNull(selectedWifiHandle) {
+                "Wi-Fi network is unavailable for RIST"
+            }
+            NetworkPathSelection.SIM_ONLY -> checkNotNull(selectedCellularHandle) {
+                "Cellular network is unavailable for RIST"
+            }
+            NetworkPathSelection.WIFI_AND_SIM -> check(
+                selectedWifiHandle != null || selectedCellularHandle != null,
+            ) {
+                "No selected network is available for RIST"
+            }
         }
         return createRistSender(
             endpoint,
-            wifiHandle,
-            cellularHandle ?: 0L,
+            selectedWifiHandle,
+            selectedCellularHandle ?: 0L,
         )
     }
 

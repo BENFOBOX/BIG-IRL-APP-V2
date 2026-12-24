@@ -198,15 +198,20 @@ Java_uk_co_bigirl_sender_SrtBondedNative_createNative(
     int system_error = 0;
     int srt_error = srt_getlasterror(&system_error);
     const char *srt_error_text = srt_getlasterror_str();
-    char message[512];
+    char message[768];
     snprintf(
         message,
         sizeof(message),
-        "SRT broadcast connect failed: result=%d, Wi-Fi member=%d, SIM member=%d; "
+        "SRT broadcast connect failed: result=%d, Wi-Fi member=%d (system error %d: %s), "
+        "SIM member=%d (system error %d: %s); "
         "SRT error %d (%s), system error %d (%s)",
         connect_result,
         members[0].errorcode,
+        members[0].system_error,
+        members[0].system_error > 0 ? strerror(members[0].system_error) : "unavailable",
         members[1].errorcode,
+        members[1].system_error,
+        members[1].system_error > 0 ? strerror(members[1].system_error) : "unavailable",
         srt_error,
         srt_error_text != NULL ? srt_error_text : "unknown",
         system_error,

@@ -26,6 +26,7 @@ def main() -> None:
         "    int errorcode;\n"
         "    int token;\n"
         "    uint64_t android_network_handle;\n"
+        "    int system_error;\n"
         "} SRT_SOCKGROUPCONFIG;",
     )
     replace_once(
@@ -35,6 +36,7 @@ def main() -> None:
         "    if (src)",
         "    data.weight = 0;\n"
         "    data.config = NULL;\n"
+        "    data.system_error = 0;\n"
         "    data.android_network_handle = 0;\n"
         "    if (src)",
     )
@@ -73,6 +75,24 @@ def main() -> None:
         "\n"
         "            ns->core().m_config.android_network_handle = targets[tii].android_network_handle;\n"
         "            error_reason = \"bound address\";",
+    )
+    replace_once(
+        source / "srtcore/api.cpp",
+        "            targets[tii].errorcode = e.getErrorCode();\n"
+        "            LOGC(aclog.Error, log << \"srt_connect_group: failed to set \" << error_reason);",
+        "            targets[tii].errorcode = e.getErrorCode();\n"
+        "            targets[tii].system_error = e.getErrno();\n"
+        "            LOGC(aclog.Error, log << \"srt_connect_group: failed to set \" << error_reason);",
+    )
+    replace_once(
+        source / "srtcore/api.cpp",
+        "            erc_rloc               = e.getErrorCode();\n"
+        "            targets[tii].errorcode = e.getErrorCode();\n"
+        "            targets[tii].id        = CUDT::INVALID_SOCK;",
+        "            erc_rloc               = e.getErrorCode();\n"
+        "            targets[tii].errorcode = e.getErrorCode();\n"
+        "            targets[tii].system_error = e.getErrno();\n"
+        "            targets[tii].id        = CUDT::INVALID_SOCK;",
     )
     replace_once(
         source / "srtcore/channel.cpp",

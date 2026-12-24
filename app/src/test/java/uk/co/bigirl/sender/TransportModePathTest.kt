@@ -1,0 +1,28 @@
+package uk.co.bigirl.sender
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TransportModePathTest {
+
+    @Test
+    fun exposesWifiSimAndCombinedSrtlaAndRistTests() {
+        assertEquals(NetworkPathSelection.WIFI_ONLY, TransportMode.SRTLA_WIFI.networkPaths)
+        assertEquals(NetworkPathSelection.SIM_ONLY, TransportMode.SRTLA_SIM.networkPaths)
+        assertEquals(NetworkPathSelection.WIFI_AND_SIM, TransportMode.SRTLA.networkPaths)
+        assertEquals(NetworkPathSelection.WIFI_ONLY, TransportMode.RIST_WIFI.networkPaths)
+        assertEquals(NetworkPathSelection.SIM_ONLY, TransportMode.RIST.networkPaths)
+        assertEquals(NetworkPathSelection.WIFI_AND_SIM, TransportMode.RIST_MULTIPATH.networkPaths)
+
+        assertTrue(TransportMode.SRTLA_WIFI.isSrtla)
+        assertTrue(TransportMode.RIST_WIFI.isRist)
+    }
+
+    @Test
+    fun pathSelectionsReportCorrectLinkCounts() {
+        assertEquals(1, NetworkPathSelection.WIFI_ONLY.maxPaths)
+        assertEquals(1, NetworkPathSelection.SIM_ONLY.maxPaths)
+        assertEquals(2, NetworkPathSelection.WIFI_AND_SIM.maxPaths)
+    }
+}

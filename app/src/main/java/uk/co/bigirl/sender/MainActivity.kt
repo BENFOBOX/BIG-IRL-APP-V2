@@ -80,6 +80,18 @@ import kotlinx.coroutines.delay
 private const val LEGACY_LAN_ENDPOINT = "srt://192.168.1.27:10000/live"
 private const val LEGACY_TAILSCALE_RIST_ENDPOINT = "rist://100.68.249.56:11000"
 
+private fun saveTransportEndpoint(
+    preferences: android.content.SharedPreferences,
+    mode: TransportMode,
+    endpoint: String,
+) {
+    val editor = preferences.edit()
+        .putString("endpoint_${mode.name.lowercase()}", endpoint)
+    if (mode.isSrtla) editor.putString("endpoint_srtla", endpoint)
+    if (mode.isRist) editor.putString("endpoint_rist", endpoint)
+    editor.apply()
+}
+
 class MainActivity : ComponentActivity() {
     private var pipMode by mutableStateOf(false)
     private var service by mutableStateOf<StreamingService?>(null)
@@ -214,20 +226,30 @@ private fun BigIrlV2(service: StreamingService?, pipMode: Boolean) {
         )
     }
     var endpoint by remember(selectedTransport) {
-        val savedEndpoint = preferences.getString("endpoint_${selectedTransport.name.lowercase()}", null)
+        val modeSavedEndpoint =
+            preferences.getString("endpoint_${selectedTransport.name.lowercase()}", null)
+        val savedEndpoint = when {
+            selectedTransport.isSrtla ->
+                preferences.getString("endpoint_srtla", null) ?: modeSavedEndpoint
+            selectedTransport.isRist ->
+                preferences.getString("endpoint_rist", null)
+                    ?: modeSavedEndpoint
+                    ?: preferences.getString("endpoint_rist_multipath", null)
+            else -> modeSavedEndpoint
+        }
         val legacyEndpoint = preferences.getString("endpoint", null)
-        val initialEndpoint = savedEndpoint ?: when (selectedTransport) {
-            TransportMode.SINGLE_SRT -> legacyEndpoint
+        val initialEndpoint = when {
+            selectedTransport == TransportMode.SINGLE_SRT -> savedEndpoint ?: legacyEndpoint
                 ?.takeUnless { it == LEGACY_LAN_ENDPOINT }
                 ?: selectedTransport.defaultEndpoint
-            TransportMode.RIST -> savedEndpoint
+            selectedTransport == TransportMode.BONDED_SRT ->
+                savedEndpoint ?: selectedTransport.defaultEndpoint
+            selectedTransport.isSrtla ->
+                savedEndpoint ?: selectedTransport.defaultEndpoint
+            selectedTransport.isRist -> savedEndpoint
                 ?.takeUnless { it.equals(LEGACY_TAILSCALE_RIST_ENDPOINT, ignoreCase = true) }
                 ?: selectedTransport.defaultEndpoint
-            TransportMode.BONDED_SRT -> selectedTransport.defaultEndpoint
-            TransportMode.SRTLA -> selectedTransport.defaultEndpoint
-            TransportMode.RIST_MULTIPATH -> savedEndpoint
-                ?.takeUnless { it.equals(LEGACY_TAILSCALE_RIST_ENDPOINT, ignoreCase = true) }
-                ?: selectedTransport.defaultEndpoint
+            else -> selectedTransport.defaultEndpoint
         }
         mutableStateOf(initialEndpoint)
     }
@@ -343,9 +365,7 @@ private fun BigIrlV2(service: StreamingService?, pipMode: Boolean) {
                     onPermissionRequest = { permissionLauncher.launch(requiredPermissions()) },
                     onEndpointChange = {
                         endpoint = it
-                        preferences.edit()
-                            .putString("endpoint_${selectedTransport.name.lowercase()}", it)
-                            .apply()
+                        saveTransportEndpoint(preferences, selectedTransport, it)
                     },
                     onTransportMenuChange = { transportMenuOpen = it },
                     onTransportSelected = {
@@ -381,9 +401,7 @@ private fun BigIrlV2(service: StreamingService?, pipMode: Boolean) {
                     onPermissionRequest = { permissionLauncher.launch(requiredPermissions()) },
                     onEndpointChange = {
                         endpoint = it
-                        preferences.edit()
-                            .putString("endpoint_${selectedTransport.name.lowercase()}", it)
-                            .apply()
+                        saveTransportEndpoint(preferences, selectedTransport, it)
                     },
                     onTransportMenuChange = { transportMenuOpen = it },
                     onTransportSelected = {
