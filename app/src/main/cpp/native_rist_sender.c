@@ -89,7 +89,7 @@ static const char *connection_status_name(enum rist_connection_status status) {
     case RIST_CLIENT_TIMED_OUT:
       return "client timed out";
     default:
-      return "disconnected";
+      return "unknown";
   }
 }
 
@@ -129,7 +129,7 @@ static void connection_status(
   pthread_mutex_lock(&sender->status_mutex);
   if (status == RIST_CONNECTION_ESTABLISHED || status == RIST_CLIENT_CONNECTED) {
     sender->peer_connected[peer_index] = true;
-  } else {
+  } else if (status == RIST_CONNECTION_TIMED_OUT || status == RIST_CLIENT_TIMED_OUT) {
     sender->peer_connected[peer_index] = false;
   }
 
