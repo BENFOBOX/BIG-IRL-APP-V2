@@ -12,6 +12,7 @@ internal class SrtlaProxy(
     wifiNetworkHandle: Long?,
     cellularIp: String?,
     cellularNetworkHandle: Long?,
+    activeNetworkHandle: Long?,
 ) : AutoCloseable {
 
     val localSrtPort: Int
@@ -24,13 +25,36 @@ internal class SrtlaProxy(
             cellularIp?.let { it to cellularNetworkHandle },
         )
         require(paths.isNotEmpty()) { "SRTLA needs at least one available network path" }
-        require(paths.all { (_, handle) -> handle != null && handle != 0L }) {
+        val selectedNetworkHandles = Pair(
+            wifiIp?.let { wifiNetworkHandle },
+            cellularIp?.let { cellularNetworkHandle },
+        )
+        val useActiveDefaultNetwork = shouldUseActiveDefaultNetwork(
+            selectedNetworkHandles,
+            activeNetworkHandle,
+        )
+        require(paths.all { (_, handle) ->
+            handle != null && (handle != 0L || useActiveDefaultNetwork)
+        }) {
             "SRTLA network path is missing its Android network binding"
+        }
+        require(!useActiveDefaultNetwork || paths.size == 1) {
+            "SRTLA default-route fallback requires exactly one uplink"
         }
         require(paths.map { it.first }.distinct().size == paths.size) {
             "Wi-Fi and SIM reported the same uplink address"
         }
         uplinkCount = paths.size
+        val effectiveWifiHandle =
+            if (useActiveDefaultNetwork && wifiIp != null) 0L else wifiNetworkHandle ?: 0L
+        val effectiveCellularHandle =
+            if (useActiveDefaultNetwork && cellularIp != null) 0L else cellularNetworkHandle ?: 0L
+        StreamDiagnostics.append(
+            context,
+            "SRTLA uplinks | count=$uplinkCount active=${activeNetworkHandle ?: 0L} " +
+                "route=${if (useActiveDefaultNetwork) "active default" else "explicit bind"}",
+            durable = true,
+        )
         localSrtPort = DatagramSocket(null).use { socket ->
             socket.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0))
             socket.localPort
@@ -40,9 +64,9 @@ internal class SrtlaProxy(
             config.port,
             localSrtPort,
             wifiIp.orEmpty(),
-            wifiNetworkHandle ?: 0L,
+            effectiveWifiHandle,
             cellularIp.orEmpty(),
-            cellularNetworkHandle ?: 0L,
+            effectiveCellularHandle,
             context.cacheDir.absolutePath,
         )
         check(nativeHandle != 0L) { "Could not start the SRTLA sender" }

@@ -20,7 +20,10 @@ internal fun shouldUseActiveDefaultNetwork(
         selectedNetworkHandles.first,
         selectedNetworkHandles.second,
     )
-    return selectedHandles.size == 1 && selectedHandles.single() == activeNetworkHandle
+    val selectedHandle = selectedHandles.singleOrNull()
+    return selectedHandle != null &&
+        selectedHandle != 0L &&
+        selectedHandle == activeNetworkHandle
 }
 
 enum class TransportMode(

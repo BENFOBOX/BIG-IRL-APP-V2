@@ -78,6 +78,7 @@ pub unsafe extern "C" fn bigirl_srtla_start(
     }
 
     let mut uplinks = HashMap::<IpAddr, u64>::new();
+    let mut default_route_uplinks = 0;
     for (address, handle) in [
         (wifi_ip, wifi_network_handle),
         (cellular_ip, cellular_network_handle),
@@ -86,16 +87,23 @@ pub unsafe extern "C" fn bigirl_srtla_start(
             continue;
         }
         let address = match address.parse::<IpAddr>() {
-            Ok(address) if handle != 0 => address,
+            Ok(address) => address,
             _ => {
                 eprintln!("Invalid SRTLA uplink address or Android network handle");
                 return ptr::null_mut();
             }
         };
+        if handle == 0 {
+            default_route_uplinks += 1;
+        }
         if uplinks.insert(address, handle).is_some() {
             eprintln!("SRTLA uplink addresses must be unique");
             return ptr::null_mut();
         }
+    }
+    if default_route_uplinks > 0 && (default_route_uplinks != 1 || uplinks.len() != 1) {
+        eprintln!("SRTLA default-route fallback requires exactly one uplink");
+        return ptr::null_mut();
     }
     if uplinks.is_empty() {
         eprintln!("SRTLA requires at least one Android network path");
@@ -121,6 +129,9 @@ pub unsafe extern "C" fn bigirl_srtla_start(
         let network = uplinks.get(&address).copied().ok_or_else(|| {
             io::Error::new(io::ErrorKind::NotFound, "No Android network for SRTLA uplink")
         })?;
+        if network == 0 {
+            return Ok(());
+        }
         let result = unsafe { android_setsocknetwork(network, socket) };
         if result == 0 {
             Ok(())

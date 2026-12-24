@@ -47,5 +47,11 @@ class TransportModePathTest {
                 activeNetworkHandle = 41L,
             ),
         )
+        assertFalse(
+            shouldUseActiveDefaultNetwork(
+                selectedNetworkHandles = Pair(0L, null),
+                activeNetworkHandle = 0L,
+            ),
+        )
     }
 }

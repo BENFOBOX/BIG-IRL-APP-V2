@@ -1064,6 +1064,7 @@ class StreamingService : Service(), ConnectChecker {
             wifiIp?.let { selectedWifi?.networkHandle },
             cellularIp,
             cellularIp?.let { selectedCellular?.networkHandle },
+            connectivityManager.activeNetwork?.networkHandle,
         )
         state = state.copy(
             srtlaLinksConnected = 0,
