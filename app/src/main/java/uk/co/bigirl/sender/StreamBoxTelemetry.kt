@@ -24,9 +24,19 @@ data class PhoneNetworkState(
     val wifiAvailable: Boolean = false,
     val cellularAvailable: Boolean = false,
     val activeTransport: String = "none",
+    val activeVpnOverWifi: Boolean = false,
+    val activeVpnOverCellular: Boolean = false,
     val vpnActive: Boolean = false,
     val networkSummary: String = "Network details unavailable",
-)
+) {
+    val activeNetworkUsesWifi: Boolean
+        get() = activeTransport == "wifi" ||
+            (activeTransport == "vpn" && activeVpnOverWifi)
+
+    val activeNetworkUsesCellular: Boolean
+        get() = activeTransport == "cellular" ||
+            (activeTransport == "vpn" && activeVpnOverCellular)
+}
 
 suspend fun fetchStreamBoxTelemetry(): StreamBoxTelemetry = withContext(Dispatchers.IO) {
     val endpoints = listOf(
@@ -88,6 +98,12 @@ fun readPhoneNetworkState(context: Context): PhoneNetworkState {
         activeCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "cellular"
         else -> "none"
     }
+    val activeVpnOverWifi =
+        activeTransport == "vpn" &&
+            activeCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    val activeVpnOverCellular =
+        activeTransport == "vpn" &&
+            activeCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
     val networkSummary = manager.allNetworks
         .mapNotNull { network ->
             manager.getNetworkCapabilities(network)?.let { capabilities ->
@@ -115,6 +131,8 @@ fun readPhoneNetworkState(context: Context): PhoneNetworkState {
         wifiAvailable = wifi,
         cellularAvailable = cellular,
         activeTransport = activeTransport,
+        activeVpnOverWifi = activeVpnOverWifi,
+        activeVpnOverCellular = activeVpnOverCellular,
         vpnActive = vpnActive,
         networkSummary = networkSummary,
     )

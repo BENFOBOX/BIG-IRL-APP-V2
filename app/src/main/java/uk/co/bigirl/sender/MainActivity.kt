@@ -893,8 +893,18 @@ private fun SenderOverlay(
         else -> "IDLE"
     }
     val activeBitrate = streamState.bitrateKbps
-    val wifiText = if (network.activeTransport == "wifi") compactRate(activeBitrate) else "standby"
-    val simText = if (network.activeTransport == "cellular") compactRate(activeBitrate) else "standby"
+    val wifiViaVpn = network.activeTransport == "vpn" && network.activeVpnOverWifi
+    val simViaVpn = network.activeTransport == "vpn" && network.activeVpnOverCellular
+    val wifiRate = when {
+        wifiViaVpn -> "via VPN ${compactRate(activeBitrate)}"
+        network.activeNetworkUsesWifi -> compactRate(activeBitrate)
+        else -> "standby"
+    }
+    val simRate = when {
+        simViaVpn -> "via VPN ${compactRate(activeBitrate)}"
+        network.activeNetworkUsesCellular -> compactRate(activeBitrate)
+        else -> "standby"
+    }
 
     Column(
         modifier = modifier
@@ -911,13 +921,13 @@ private fun SenderOverlay(
             lineHeight = 10.sp,
         )
         Text(
-            "${if (network.wifiAvailable) "●" else "○"} Wi-Fi $wifiText",
+            "${if (network.wifiAvailable) "●" else "○"} Wi-Fi $wifiRate",
             color = if (network.wifiAvailable) Color(0xFF51E1A6) else Color.LightGray,
             fontSize = 8.sp,
             lineHeight = 9.sp,
         )
         Text(
-            "${if (network.cellularAvailable) "●" else "○"} SIM $simText",
+            "${if (network.cellularAvailable) "●" else "○"} SIM $simRate",
             color = if (network.cellularAvailable) Color(0xFF51E1A6) else Color.LightGray,
             fontSize = 8.sp,
             lineHeight = 9.sp,
