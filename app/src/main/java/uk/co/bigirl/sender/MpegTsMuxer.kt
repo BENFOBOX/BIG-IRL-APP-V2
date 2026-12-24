@@ -35,6 +35,7 @@ internal fun copyMediaFrameToHeap(
 
 internal class MpegTsMuxer(
     private val sendPacket: (ByteArray) -> Unit,
+    private val maxPacketSize: Int,
 ) {
 
     private val service = Mpeg2TsService().apply {
@@ -47,8 +48,8 @@ internal class MpegTsMuxer(
         upgradeSdtVersion()
     }
     private val psiPacketizer = MpegTsPacketizer(psiManager)
-    private val videoPacket = H264Packet(MAX_PACKET_SIZE, psiManager)
-    private val audioPacket = AacPacket(MAX_PACKET_SIZE, psiManager)
+    private val videoPacket = H264Packet(maxPacketSize, psiManager)
+    private val audioPacket = AacPacket(maxPacketSize, psiManager)
     private val lock = Any()
 
     fun start() = synchronized(lock) {
@@ -107,15 +108,9 @@ internal class MpegTsMuxer(
         val psiPackets = psiManager.checkSendInfo(
             packets.first().isKey,
             psiPacketizer,
-            MAX_TS_PACKETS_PER_RIST_PACKET,
+            maxPacketSize / MpegTsPacketizer.packetSize,
         )
         psiPackets.forEach { sendPacket(it.buffer) }
         packets.forEach { sendPacket(it.buffer) }
-    }
-
-    private companion object {
-        const val MAX_PACKET_SIZE = 1316
-        const val MAX_TS_PACKETS_PER_RIST_PACKET =
-            MAX_PACKET_SIZE / MpegTsPacketizer.packetSize
     }
 }

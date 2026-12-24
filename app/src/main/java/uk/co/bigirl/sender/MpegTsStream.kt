@@ -25,10 +25,11 @@ internal interface TransportPacketSender : AutoCloseable {
 internal abstract class MpegTsStream(
     context: Context,
     private val connectChecker: ConnectChecker,
+    maxPacketSize: Int = 1316,
 ) : StreamBase(context, Camera2Source(context), MicrophoneSource()) {
 
     private val client = UnsupportedTransportStreamClient()
-    private val muxer = MpegTsMuxer(::sendTransportPacket)
+    private val muxer = MpegTsMuxer(::sendTransportPacket, maxPacketSize)
     private val bitrateHandler = Handler(Looper.getMainLooper())
 
     @Volatile

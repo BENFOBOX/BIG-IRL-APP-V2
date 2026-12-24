@@ -11,7 +11,7 @@ internal class RistStream(
     private val activeNetworkIsVpnOverCellular: () -> Boolean,
     private val pathSelection: NetworkPathSelection,
     private val onLinkMaskChanged: (Int) -> Unit,
-) : MpegTsStream(context, connectChecker) {
+) : MpegTsStream(context, connectChecker, RIST_MAX_PAYLOAD_SIZE) {
 
     private val appContext = context.applicationContext
 

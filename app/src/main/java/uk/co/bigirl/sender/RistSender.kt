@@ -1,5 +1,24 @@
 package uk.co.bigirl.sender
 
+private const val TS_PACKET_SIZE = 188
+internal const val RIST_MAX_PAYLOAD_SIZE = TS_PACKET_SIZE * 6
+
+internal fun sendRistPayloads(data: ByteArray, send: (ByteArray) -> Unit) {
+    require(data.isNotEmpty() && data.size % TS_PACKET_SIZE == 0) {
+        "RIST payload must contain complete MPEG-TS packets"
+    }
+    if (data.size <= RIST_MAX_PAYLOAD_SIZE) {
+        send(data)
+        return
+    }
+    var offset = 0
+    while (offset < data.size) {
+        val end = minOf(offset + RIST_MAX_PAYLOAD_SIZE, data.size)
+        send(data.copyOfRange(offset, end))
+        offset = end
+    }
+}
+
 internal class RistSender(
     endpoint: String,
     wifiNetworkHandle: Long?,
@@ -32,8 +51,10 @@ internal class RistSender(
     @Synchronized
     override fun send(transportStreamPacket: ByteArray) {
         check(nativeHandle != 0L) { "RIST sender is closed" }
-        val result = RistNative.sendNative(nativeHandle, transportStreamPacket)
-        check(result >= 0) { "RIST rejected a transport-stream packet" }
+        sendRistPayloads(transportStreamPacket) { payload ->
+            val result = RistNative.sendNative(nativeHandle, payload)
+            check(result >= 0) { "RIST rejected a transport-stream packet" }
+        }
     }
 
     @Synchronized
