@@ -83,9 +83,9 @@ fun readPhoneNetworkState(context: Context): PhoneNetworkState {
 
     val activeCapabilities = manager.activeNetwork?.let(manager::getNetworkCapabilities)
     val activeTransport = when {
+        activeCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true -> "vpn"
         activeCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "wifi"
         activeCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "cellular"
-        activeCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true -> "vpn"
         else -> "none"
     }
     val networkSummary = manager.allNetworks

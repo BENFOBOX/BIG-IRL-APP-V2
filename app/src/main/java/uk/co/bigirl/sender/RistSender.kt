@@ -4,6 +4,7 @@ internal class RistSender(
     endpoint: String,
     wifiNetworkHandle: Long?,
     cellularNetworkHandle: Long,
+    useActiveDefaultNetwork: Boolean,
     private val onLinkMaskChanged: (Int) -> Unit,
 ) : TransportPacketSender {
 
@@ -16,6 +17,7 @@ internal class RistSender(
             endpoint,
             wifiNetworkHandle ?: 0L,
             cellularNetworkHandle,
+            useActiveDefaultNetwork,
             this,
         )
         check(nativeHandle != 0L) {
@@ -53,6 +55,7 @@ internal object RistNative {
         endpoint: String,
         wifiNetworkHandle: Long,
         cellularNetworkHandle: Long,
+        useActiveDefaultNetwork: Boolean,
         callback: RistSender,
     ): Long
 

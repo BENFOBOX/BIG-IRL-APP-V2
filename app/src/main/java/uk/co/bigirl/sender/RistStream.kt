@@ -7,6 +7,7 @@ internal class RistStream(
     context: Context,
     connectChecker: ConnectChecker,
     private val networkHandles: () -> Pair<Long?, Long?>,
+    private val activeNetworkHandle: () -> Long?,
     private val pathSelection: NetworkPathSelection,
     private val onLinkMaskChanged: (Int) -> Unit,
 ) : MpegTsStream(context, connectChecker) {
@@ -17,10 +18,18 @@ internal class RistStream(
         val (wifiHandle, cellularHandle) = networkHandles()
         val selectedWifiHandle = wifiHandle.takeIf { pathSelection.usesWifi }
         val selectedCellularHandle = cellularHandle.takeIf { pathSelection.usesCellular }
+        val selectedNetworkHandles = Pair(selectedWifiHandle, selectedCellularHandle)
+        val activeHandle = activeNetworkHandle()
+        val useActiveDefaultNetwork = shouldUseActiveDefaultNetwork(
+            selectedNetworkHandles,
+            activeHandle,
+        )
         StreamDiagnostics.append(
             appContext,
             "path selection | ${pathSelection.name} " +
-                "wifi=${selectedWifiHandle ?: 0L} sim=${selectedCellularHandle ?: 0L}",
+                "wifi=${selectedWifiHandle ?: 0L} sim=${selectedCellularHandle ?: 0L} " +
+                "active=${activeHandle ?: 0L} " +
+                "route=${if (useActiveDefaultNetwork) "active default" else "explicit bind"}",
             durable = true,
         )
         when (pathSelection) {
@@ -40,6 +49,7 @@ internal class RistStream(
             endpoint,
             selectedWifiHandle,
             selectedCellularHandle ?: 0L,
+            useActiveDefaultNetwork,
         )
     }
 
@@ -47,8 +57,14 @@ internal class RistStream(
         endpoint: String,
         wifiHandle: Long?,
         cellularHandle: Long,
+        useActiveDefaultNetwork: Boolean,
     ): RistSender =
-        RistSender(endpoint, wifiHandle, cellularHandle) { connectedMask ->
+        RistSender(
+            endpoint,
+            wifiHandle,
+            cellularHandle,
+            useActiveDefaultNetwork,
+        ) { connectedMask ->
             onLinkMaskChanged(connectedMask)
             onNativeConnectionStatus(
                 connectedMask > 0,

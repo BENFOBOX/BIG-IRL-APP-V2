@@ -262,6 +262,9 @@ class StreamingService : Service(), ConnectChecker {
                         cellularNetwork?.networkHandle.takeIf { mode.usesCellularPath },
                     )
                 },
+                activeNetworkHandle = {
+                    connectivityManager.activeNetwork?.networkHandle
+                },
                 pathSelection = checkNotNull(mode.networkPaths),
                 onLinkMaskChanged = ::updateRistLinkMask,
             )

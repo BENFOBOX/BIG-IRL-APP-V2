@@ -160,6 +160,7 @@ Java_uk_co_bigirl_sender_RistNative_createNative(
     jstring endpoint,
     jlong wifi_network_handle,
     jlong cellular_network_handle,
+    jboolean use_active_default_network,
     jobject callback) {
   (void)object;
   last_create_error[0] = '\0';
@@ -255,6 +256,11 @@ Java_uk_co_bigirl_sender_RistNative_createNative(
       wifi_network_handle != 0 && cellular_network_handle != 0;
   const int path_count = use_both_paths ? 2 : 1;
   const int first_network = wifi_network_handle != 0 ? 0 : 1;
+  diagnostic_append(
+      "socket routing | %s",
+      use_active_default_network
+          ? "active Android default network"
+          : "explicit Android network bind");
   snprintf(
       peer_config->cname,
       sizeof(peer_config->cname),
@@ -266,7 +272,8 @@ Java_uk_co_bigirl_sender_RistNative_createNative(
     struct rist_peer_config path_config = *peer_config;
     const int network_index = use_both_paths ? i : first_network;
     net_handle_t network = networks[network_index];
-    bigirl_rist_set_android_network_handle(network);
+    bigirl_rist_set_android_network_handle(
+        use_active_default_network ? 0 : network);
     sender->peer_count = i + 1;
     int peer_result = rist_peer_create(
         sender->context, &sender->peers[i], &path_config);

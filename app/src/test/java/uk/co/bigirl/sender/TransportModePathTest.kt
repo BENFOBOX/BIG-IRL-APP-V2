@@ -1,6 +1,7 @@
 package uk.co.bigirl.sender
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,5 +25,27 @@ class TransportModePathTest {
         assertEquals(1, NetworkPathSelection.WIFI_ONLY.maxPaths)
         assertEquals(1, NetworkPathSelection.SIM_ONLY.maxPaths)
         assertEquals(2, NetworkPathSelection.WIFI_AND_SIM.maxPaths)
+    }
+
+    @Test
+    fun usesDefaultRouteOnlyWhenExactlyOneSelectedPathIsTheActiveNetwork() {
+        assertTrue(
+            shouldUseActiveDefaultNetwork(
+                selectedNetworkHandles = Pair(null, 42L),
+                activeNetworkHandle = 42L,
+            ),
+        )
+        assertFalse(
+            shouldUseActiveDefaultNetwork(
+                selectedNetworkHandles = Pair(41L, 42L),
+                activeNetworkHandle = 42L,
+            ),
+        )
+        assertFalse(
+            shouldUseActiveDefaultNetwork(
+                selectedNetworkHandles = Pair(null, 42L),
+                activeNetworkHandle = 41L,
+            ),
+        )
     }
 }

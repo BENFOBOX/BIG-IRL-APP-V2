@@ -12,6 +12,17 @@ enum class NetworkPathSelection(
         get() = if (usesWifi && usesCellular) 2 else 1
 }
 
+internal fun shouldUseActiveDefaultNetwork(
+    selectedNetworkHandles: Pair<Long?, Long?>,
+    activeNetworkHandle: Long?,
+): Boolean {
+    val selectedHandles = listOfNotNull(
+        selectedNetworkHandles.first,
+        selectedNetworkHandles.second,
+    )
+    return selectedHandles.size == 1 && selectedHandles.single() == activeNetworkHandle
+}
+
 enum class TransportMode(
     val label: String,
     val scheme: String,
