@@ -12,6 +12,27 @@ import com.pedro.srt.mpeg2ts.service.Mpeg2TsService
 import kotlinx.coroutines.runBlocking
 import java.nio.ByteBuffer
 
+internal fun copyMediaFrameToHeap(
+    data: ByteBuffer,
+    info: MediaFrame.Info,
+    type: MediaFrame.Type,
+): MediaFrame {
+    require(info.offset >= 0 && info.size >= 0 && info.offset <= data.limit() - info.size) {
+        "Encoded frame range is outside its buffer"
+    }
+    val source = data.duplicate()
+        .apply {
+            position(info.offset)
+            limit(info.offset + info.size)
+        }
+    val heapBuffer = ByteBuffer.allocate(info.size)
+        .apply {
+            put(source)
+            flip()
+        }
+    return MediaFrame(heapBuffer, info.copy(offset = 0), type)
+}
+
 internal class MpegTsMuxer(
     private val sendPacket: (ByteArray) -> Unit,
 ) {
@@ -57,13 +78,9 @@ internal class MpegTsMuxer(
 ) = synchronized(lock) {
     runBlocking {
         videoPacket.createAndSendPacket(
-  MediaFrame(
-      data.duplicate(),
-      info,
-      MediaFrame.Type.VIDEO,
-  ),
+            copyMediaFrameToHeap(data, info, MediaFrame.Type.VIDEO),
         ) { packets ->
-  sendPackets(packets)
+            sendPackets(packets)
         }
     }
 }
