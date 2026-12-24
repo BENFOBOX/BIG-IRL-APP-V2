@@ -106,6 +106,7 @@ static void connection_status(
     return;
   }
 
+  diagnostic_append("peer status | path=%d status=%d", peer_index + 1, (int)status);
   pthread_mutex_lock(&sender->status_mutex);
   if (status == RIST_CONNECTION_ESTABLISHED || status == RIST_CLIENT_CONNECTED) {
     sender->peer_connected[peer_index] = true;
@@ -220,7 +221,7 @@ Java_uk_co_bigirl_sender_RistNative_createNative(
   }
 
   int result = rist_logging_set(
-      &sender->logging, RIST_LOG_WARN, log_message, NULL, NULL, NULL);
+      &sender->logging, RIST_LOG_INFO, log_message, NULL, NULL, NULL);
   if (result != 0) {
     snprintf(last_create_error, sizeof(last_create_error),
              "Could not initialize RIST logging (error %d)", result);
