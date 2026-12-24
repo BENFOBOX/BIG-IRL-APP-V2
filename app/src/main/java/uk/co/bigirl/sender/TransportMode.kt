@@ -15,15 +15,18 @@ enum class NetworkPathSelection(
 internal fun shouldUseActiveDefaultNetwork(
     selectedNetworkHandles: Pair<Long?, Long?>,
     activeNetworkHandle: Long?,
+    activeNetworkIsVpnOverCellular: Boolean = false,
 ): Boolean {
     val selectedHandles = listOfNotNull(
         selectedNetworkHandles.first,
         selectedNetworkHandles.second,
     )
     val selectedHandle = selectedHandles.singleOrNull()
-    return selectedHandle != null &&
-        selectedHandle != 0L &&
-        selectedHandle == activeNetworkHandle
+    if (selectedHandle == null || selectedHandle == 0L) return false
+    return selectedHandle == activeNetworkHandle ||
+        (selectedNetworkHandles.first == null &&
+            selectedNetworkHandles.second != null &&
+            activeNetworkIsVpnOverCellular)
 }
 
 enum class TransportMode(

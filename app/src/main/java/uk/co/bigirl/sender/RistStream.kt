@@ -8,6 +8,7 @@ internal class RistStream(
     connectChecker: ConnectChecker,
     private val networkHandles: () -> Pair<Long?, Long?>,
     private val activeNetworkHandle: () -> Long?,
+    private val activeNetworkIsVpnOverCellular: () -> Boolean,
     private val pathSelection: NetworkPathSelection,
     private val onLinkMaskChanged: (Int) -> Unit,
 ) : MpegTsStream(context, connectChecker) {
@@ -20,16 +21,22 @@ internal class RistStream(
         val selectedCellularHandle = cellularHandle.takeIf { pathSelection.usesCellular }
         val selectedNetworkHandles = Pair(selectedWifiHandle, selectedCellularHandle)
         val activeHandle = activeNetworkHandle()
+        val vpnOverCellular = activeNetworkIsVpnOverCellular()
         val useActiveDefaultNetwork = shouldUseActiveDefaultNetwork(
             selectedNetworkHandles,
             activeHandle,
+            vpnOverCellular,
         )
         StreamDiagnostics.append(
             appContext,
             "path selection | ${pathSelection.name} " +
                 "wifi=${selectedWifiHandle ?: 0L} sim=${selectedCellularHandle ?: 0L} " +
                 "active=${activeHandle ?: 0L} " +
-                "route=${if (useActiveDefaultNetwork) "active default" else "explicit bind"}",
+                "route=${when {
+                    useActiveDefaultNetwork && vpnOverCellular -> "active VPN default"
+                    useActiveDefaultNetwork -> "active default"
+                    else -> "explicit bind"
+                }}",
             durable = true,
         )
         when (pathSelection) {

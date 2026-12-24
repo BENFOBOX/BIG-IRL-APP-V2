@@ -265,6 +265,7 @@ class StreamingService : Service(), ConnectChecker {
                 activeNetworkHandle = {
                     connectivityManager.activeNetwork?.networkHandle
                 },
+                activeNetworkIsVpnOverCellular = ::activeNetworkIsVpnOverCellular,
                 pathSelection = checkNotNull(mode.networkPaths),
                 onLinkMaskChanged = ::updateRistLinkMask,
             )
@@ -1065,6 +1066,7 @@ class StreamingService : Service(), ConnectChecker {
             cellularIp,
             cellularIp?.let { selectedCellular?.networkHandle },
             connectivityManager.activeNetwork?.networkHandle,
+            activeNetworkIsVpnOverCellular(),
         )
         state = state.copy(
             srtlaLinksConnected = 0,
@@ -1089,6 +1091,15 @@ class StreamingService : Service(), ConnectChecker {
             ?.firstOrNull()
             ?.hostAddress
             ?.substringBefore('%')
+
+    private fun activeNetworkIsVpnOverCellular(): Boolean {
+        val capabilities = connectivityManager.activeNetwork
+            ?.let(connectivityManager::getNetworkCapabilities)
+        return capabilities?.let {
+            it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+        } == true
+    }
 
     private fun monitorSrtlaProxy(proxy: SrtlaProxy) {
         val startedAt = SystemClock.elapsedRealtime()

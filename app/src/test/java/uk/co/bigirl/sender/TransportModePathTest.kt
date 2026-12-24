@@ -54,4 +54,35 @@ class TransportModePathTest {
             ),
         )
     }
+
+    @Test
+    fun usesVpnDefaultRouteForSingleSimPathButNotWifiOrMultipath() {
+        assertTrue(
+            shouldUseActiveDefaultNetwork(
+                selectedNetworkHandles = Pair(null, 42L),
+                activeNetworkHandle = 43L,
+                activeNetworkIsVpnOverCellular = true,
+            ),
+        )
+        assertFalse(
+            shouldUseActiveDefaultNetwork(
+                selectedNetworkHandles = Pair(41L, null),
+                activeNetworkHandle = 43L,
+                activeNetworkIsVpnOverCellular = true,
+            ),
+        )
+        assertFalse(
+            shouldUseActiveDefaultNetwork(
+                selectedNetworkHandles = Pair(41L, 42L),
+                activeNetworkHandle = 43L,
+                activeNetworkIsVpnOverCellular = true,
+            ),
+        )
+        assertFalse(
+            shouldUseActiveDefaultNetwork(
+                selectedNetworkHandles = Pair(null, 42L),
+                activeNetworkHandle = 43L,
+            ),
+        )
+    }
 }

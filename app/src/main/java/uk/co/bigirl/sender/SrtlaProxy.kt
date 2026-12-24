@@ -13,6 +13,7 @@ internal class SrtlaProxy(
     cellularIp: String?,
     cellularNetworkHandle: Long?,
     activeNetworkHandle: Long?,
+    activeNetworkIsVpnOverCellular: Boolean,
 ) : AutoCloseable {
 
     val localSrtPort: Int
@@ -29,9 +30,11 @@ internal class SrtlaProxy(
             wifiIp?.let { wifiNetworkHandle },
             cellularIp?.let { cellularNetworkHandle },
         )
+        val vpnOverCellular = activeNetworkIsVpnOverCellular
         val useActiveDefaultNetwork = shouldUseActiveDefaultNetwork(
             selectedNetworkHandles,
             activeNetworkHandle,
+            vpnOverCellular,
         )
         require(paths.all { (_, handle) ->
             handle != null && (handle != 0L || useActiveDefaultNetwork)
@@ -52,7 +55,11 @@ internal class SrtlaProxy(
         StreamDiagnostics.append(
             context,
             "SRTLA uplinks | count=$uplinkCount active=${activeNetworkHandle ?: 0L} " +
-                "route=${if (useActiveDefaultNetwork) "active default" else "explicit bind"}",
+                "route=${when {
+                    useActiveDefaultNetwork && vpnOverCellular -> "active VPN default"
+                    useActiveDefaultNetwork -> "active default"
+                    else -> "explicit bind"
+                }}",
             durable = true,
         )
         localSrtPort = DatagramSocket(null).use { socket ->
