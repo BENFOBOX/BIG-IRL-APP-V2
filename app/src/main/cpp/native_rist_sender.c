@@ -78,6 +78,21 @@ static void set_create_error(const char *message) {
   diagnostic_append("create error | %s", message);
 }
 
+static const char *connection_status_name(enum rist_connection_status status) {
+  switch (status) {
+    case RIST_CONNECTION_ESTABLISHED:
+      return "connection established";
+    case RIST_CONNECTION_TIMED_OUT:
+      return "connection timed out";
+    case RIST_CLIENT_CONNECTED:
+      return "client connected";
+    case RIST_CLIENT_TIMED_OUT:
+      return "client timed out";
+    default:
+      return "disconnected";
+  }
+}
+
 static void connection_status(
     void *opaque,
     struct rist_peer *peer,
@@ -106,11 +121,15 @@ static void connection_status(
     return;
   }
 
-  diagnostic_append("peer status | path=%d status=%d", peer_index + 1, (int)status);
+  diagnostic_append(
+      "peer status | path=%d status=%d (%s)",
+      peer_index + 1,
+      (int)status,
+      connection_status_name(status));
   pthread_mutex_lock(&sender->status_mutex);
   if (status == RIST_CONNECTION_ESTABLISHED || status == RIST_CLIENT_CONNECTED) {
     sender->peer_connected[peer_index] = true;
-  } else if (status == RIST_CONNECTION_TIMED_OUT || status == RIST_CLIENT_TIMED_OUT) {
+  } else {
     sender->peer_connected[peer_index] = false;
   }
 
