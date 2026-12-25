@@ -310,7 +310,10 @@ private fun BigIrlV2(service: StreamingService?, pipMode: Boolean) {
     }
 
     LaunchedEffect(service, selectedTransport) {
-        if (service != null && service.currentState().transportMode != selectedTransport) {
+        if (service != null && !service.testController.enabled &&
+            !service.currentState().wantsStreaming &&
+            service.currentState().transportMode != selectedTransport
+        ) {
             service.selectTransport(selectedTransport)
         }
     }
@@ -548,7 +551,7 @@ private fun PortraitStudio(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ProfileSelector(
-            selectedProfile = selectedProfile,
+            selectedProfile = if (streamState.wantsStreaming) streamState.profile else selectedProfile,
             profileMenuOpen = profileMenuOpen,
             enabled = !streamState.wantsStreaming,
             onProfileMenuChange = onProfileMenuChange,
@@ -705,7 +708,7 @@ private fun ControlPanel(
 
         if (scrollable) {
             ProfileSelector(
-                selectedProfile = selectedProfile,
+                selectedProfile = if (streamState.wantsStreaming) streamState.profile else selectedProfile,
                 profileMenuOpen = profileMenuOpen,
                 enabled = !streamState.wantsStreaming,
                 onProfileMenuChange = onProfileMenuChange,
@@ -730,8 +733,10 @@ private fun ControlPanel(
         Text("STREAMBOX RECORDINGS")
     }
 
+        val displayedTransport =
+            if (streamState.wantsStreaming) streamState.transportMode else selectedTransport
         TransportSelector(
-            selectedTransport = selectedTransport,
+            selectedTransport = displayedTransport,
             menuOpen = transportMenuOpen,
             enabled = !streamState.wantsStreaming,
             onMenuChange = onTransportMenuChange,
@@ -739,11 +744,12 @@ private fun ControlPanel(
         )
 
         OutlinedTextField(
-            value = endpoint,
+            value = if (streamState.wantsStreaming) streamState.endpoint else endpoint,
             onValueChange = onEndpointChange,
             modifier = Modifier.fillMaxWidth(),
-            label = { Text(selectedTransport.destinationLabel) },
-            supportingText = { Text(selectedTransport.destinationHelp) },
+            label = { Text(displayedTransport.destinationLabel) },
+            supportingText = { Text(displayedTransport.destinationHelp) },
+            readOnly = streamState.wantsStreaming,
             singleLine = true,
         )
 

@@ -128,13 +128,18 @@ internal class RemoteTestController(private val service: StreamingService) {
         val session = UUID.randomUUID().toString()
         val watchdog = scope.launch {
             while (enabled && generation == currentGeneration) {
+                val now = SystemClock.elapsedRealtime()
                 if (ownsStream && remoteTestMustStop(
-                        SystemClock.elapsedRealtime(), testEnd, lastContact, MAX_OFFLINE_MS,
+                        now, testEnd, lastContact, MAX_OFFLINE_MS,
                     )
                 ) {
                     service.stopStream()
                     ownsStream = false
-                    status = "Test stopped"
+                    status = if (now >= testEnd) {
+                        "Test stopped: time limit"
+                    } else {
+                        "Test stopped: controller connection lost"
+                    }
                 }
                 delay(250)
             }
@@ -193,6 +198,18 @@ internal class RemoteTestController(private val service: StreamingService) {
                                 if (ownsStream) service.stopStream()
                                 ownsStream = false
                                 status = "Test stopped remotely"
+                            } else if (mode == "bitrate") {
+                                val bitrate = command.optInt("bitrate_kbps", 0)
+                                status = if (ownsStream && service.currentState().wantsStreaming &&
+                                    bitrate in 1000..8000 &&
+                                    service.adjustVideoBitrateKbps(
+                                        bitrate - service.currentState().requestedBitrateKbps.toInt(),
+                                    )
+                                ) {
+                                    "Test running | target $bitrate Kbps"
+                                } else {
+                                    "Rejected: no owned test or invalid bitrate"
+                                }
                             } else if (ownsStream || service.currentState().wantsStreaming) {
                                 status = "Rejected: a stream is already running"
                             } else {

@@ -25,6 +25,11 @@ def valid_command(command):
         and (
             command.get("mode") == "stop"
             or (
+                command.get("mode") == "bitrate"
+                and type(command.get("bitrate_kbps")) is int
+                and 1000 <= command["bitrate_kbps"] <= 8000
+            )
+            or (
                 command.get("mode") in ("rist_private", "rist_public", "srt_public")
                 and command.get("profile") in ("RELIABLE_720P30", "MAXIMUM_1080P60")
                 and type(command.get("bitrate_kbps")) is int
@@ -95,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("serve", "queue", "stop", "status"))
+    parser.add_argument("action", choices=("serve", "queue", "stop", "bitrate", "status"))
     parser.add_argument("--bind", default="100.68.249.56")
     parser.add_argument("--port", type=int, default=8091)
     parser.add_argument("--mode", choices=("rist_private", "rist_public", "srt_public"))
@@ -108,19 +113,21 @@ def main():
         path = HOME / "status.json"
         print(path.read_text(encoding="utf-8") if path.exists() else "No phone status yet")
         return
-    if args.action in ("queue", "stop"):
+    if args.action in ("queue", "stop", "bitrate"):
         status_path = HOME / "status.json"
         if not status_path.exists():
             parser.error("No active paired phone")
         status = json.loads(status_path.read_text(encoding="utf-8"))
         if not isinstance(status.get("session"), str):
             parser.error("No active paired phone")
-        if args.action == "queue" and int(time.time()) - status.get("received_at", 0) > 10:
+        if args.action != "stop" and int(time.time()) - status.get("received_at", 0) > 10:
             parser.error("Phone status is stale")
+        if args.action == "bitrate" and not status.get("wants_streaming"):
+            parser.error("No active test stream")
         command = {
             "id": secrets.token_hex(8),
             "session": status["session"],
-            "mode": "stop" if args.action == "stop" else args.mode,
+            "mode": args.action if args.action in ("stop", "bitrate") else args.mode,
             "profile": args.profile,
             "bitrate_kbps": args.bitrate_kbps,
             "duration_seconds": args.duration_seconds,

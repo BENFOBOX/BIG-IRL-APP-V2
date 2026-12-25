@@ -47,6 +47,16 @@ class CommandTest(unittest.TestCase):
             "expires_at": int(time.time()) + 60,
         }))
 
+    def test_bitrate_command_is_bounded(self):
+        command = self.command()
+        command["mode"] = "bitrate"
+        command.pop("profile")
+        command.pop("duration_seconds")
+        self.assertTrue(controller.valid_command(command))
+        for value in (999, 8001, True):
+            command["bitrate_kbps"] = value
+            self.assertFalse(controller.valid_command(command))
+
     def test_status_files_are_private(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "status.json"
