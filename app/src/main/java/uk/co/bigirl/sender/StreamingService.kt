@@ -36,6 +36,7 @@ class StreamingService : Service(), ConnectChecker {
 
     interface Listener {
         fun onStreamState(state: StreamState)
+        fun onStreamStopped() {}
     }
 
     private fun updateBondedLinkCount(count: Int) {
@@ -1209,6 +1210,7 @@ class StreamingService : Service(), ConnectChecker {
     }
 
     fun stopStream() {
+        val wasStreaming = state.wantsStreaming
         val finaliseRistRecording =
             state.wantsStreaming &&
                 usesRistSessionControl(state.transportMode)
@@ -1237,6 +1239,7 @@ class StreamingService : Service(), ConnectChecker {
             srtlaLinksConnected = 0,
             srtlaLinksTotal = 0,
         )
+        if (wasStreaming) listeners.forEach { it.onStreamStopped() }
 
         runCatching {
             if (stream.isStreaming) {

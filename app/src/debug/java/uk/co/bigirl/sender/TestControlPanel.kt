@@ -90,9 +90,8 @@ internal fun TestControlPanel(service: StreamingService?) {
             if (event == Lifecycle.Event.ON_STOP) enabled = false
         }
         val listener = object : StreamingService.Listener {
-            override fun onStreamState(state: StreamingService.StreamState) {
-                if (ownsStream && !state.wantsStreaming) ownsStream = false
-            }
+            override fun onStreamState(state: StreamingService.StreamState) = Unit
+            override fun onStreamStopped() { ownsStream = false }
         }
         activity.lifecycle.addObserver(observer)
         service?.addListener(listener)
@@ -152,6 +151,11 @@ internal fun TestControlPanel(service: StreamingService?) {
                 if (result.isSuccess) {
                     lastContact = SystemClock.elapsedRealtime()
                     val command = result.getOrNull()
+                    if (command == null &&
+                        (status == "Waiting for Nano" || status == "Controller unreachable or pairing rejected")
+                    ) {
+                        status = "Connected; waiting for test"
+                    }
                     if (command != null) {
                         val id = command.optString("id")
                         val mode = command.optString("mode")
