@@ -47,6 +47,16 @@ class CommandTest(unittest.TestCase):
             "expires_at": int(time.time()) + 60,
         }))
 
+    def test_adaptive_is_restricted_to_rist_tests(self):
+        command = self.command()
+        command["adaptive"] = True
+        self.assertTrue(controller.valid_command(command))
+        command["mode"] = "srt_public"
+        self.assertFalse(controller.valid_command(command))
+        command["mode"] = "rist_private"
+        command["adaptive"] = "true"
+        self.assertFalse(controller.valid_command(command))
+
     def test_bitrate_command_is_bounded(self):
         command = self.command()
         command["mode"] = "bitrate"

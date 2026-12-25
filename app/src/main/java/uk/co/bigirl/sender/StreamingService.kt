@@ -270,6 +270,7 @@ class StreamingService : Service(), ConnectChecker {
                 activeNetworkIsVpnOverCellular = ::activeNetworkIsVpnOverCellular,
                 pathSelection = checkNotNull(mode.networkPaths),
                 onLinkMaskChanged = ::updateRistLinkMask,
+                onStats = { testController.onRistStats(it) },
             )
             TransportMode.SRTLA_WIFI, TransportMode.SRTLA_SIM, TransportMode.SRTLA ->
                 GenericStream(applicationContext, this)
@@ -1202,13 +1203,22 @@ class StreamingService : Service(), ConnectChecker {
     fun adjustVideoBitrateKbps(deltaKbps: Int): Boolean {
         if (!state.wantsStreaming) return false
         val next = (state.requestedBitrateKbps + deltaKbps).coerceIn(1_000L, 20_000L)
+        return setVideoBitrateKbps(next, kotlin.math.abs(deltaKbps) >= 1_000)
+    }
+
+    internal fun setAdaptiveVideoBitrateKbps(bitrateKbps: Long): Boolean {
+        if (!state.wantsStreaming || !state.transportMode.isRist) return false
+        return setVideoBitrateKbps(bitrateKbps.coerceIn(1_000L, 8_000L), false)
+    }
+
+    private fun setVideoBitrateKbps(next: Long, requestKeyframe: Boolean): Boolean {
         return runCatching {
             applyVideoBitrateWhenRunning(stream.isStreaming, next) {
                 stream.setVideoBitrateOnFly(it)
             }
             state = state.copy(requestedBitrateKbps = next)
             publishState()
-            if (kotlin.math.abs(deltaKbps) >= 1_000) stream.requestKeyframe()
+            if (requestKeyframe) stream.requestKeyframe()
             true
         }.getOrElse {
             Log.e(TAG, "Live bitrate adjustment failed", it)

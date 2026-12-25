@@ -31,6 +31,9 @@ def valid_command(command):
             )
             or (
                 command.get("mode") in ("rist_private", "rist_public", "srt_public")
+                and type(command.get("adaptive", False)) is bool
+                and (not command.get("adaptive", False)
+                     or command.get("mode") in ("rist_private", "rist_public"))
                 and command.get("profile") in ("RELIABLE_720P30", "MAXIMUM_1080P60")
                 and type(command.get("bitrate_kbps")) is int
                 and 1000 <= command["bitrate_kbps"] <= 8000
@@ -107,6 +110,7 @@ def main():
     parser.add_argument("--profile", choices=("RELIABLE_720P30", "MAXIMUM_1080P60"))
     parser.add_argument("--bitrate-kbps", type=int, default=3500)
     parser.add_argument("--duration-seconds", type=int, default=30)
+    parser.add_argument("--adaptive", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
     if args.action == "status":
@@ -131,6 +135,7 @@ def main():
             "profile": args.profile,
             "bitrate_kbps": args.bitrate_kbps,
             "duration_seconds": args.duration_seconds,
+            "adaptive": args.adaptive,
             "expires_at": int(time.time()) + 60,
         }
         if not valid_command(command):

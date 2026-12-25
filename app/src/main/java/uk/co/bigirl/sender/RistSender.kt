@@ -1,7 +1,21 @@
 package uk.co.bigirl.sender
 
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+
 private const val TS_PACKET_SIZE = 188
 internal const val RIST_MAX_PAYLOAD_SIZE = TS_PACKET_SIZE * 6
+
+internal data class RistSenderStats(
+    val peerId: Int,
+    val rttMs: Int,
+    val sentPackets: Long,
+    val retransmittedPackets: Long,
+    val bitrateBps: Long,
+    val retryBitrateBps: Long,
+    val sampledAtMs: Long,
+)
 
 internal fun sendRistPayloads(data: ByteArray, send: (ByteArray) -> Unit) {
     require(data.isNotEmpty() && data.size % TS_PACKET_SIZE == 0) {
@@ -24,9 +38,11 @@ internal class RistSender(
     wifiNetworkHandle: Long?,
     cellularNetworkHandle: Long,
     useActiveDefaultNetwork: Boolean,
+    private val onStats: (RistSenderStats) -> Unit,
     private val onLinkMaskChanged: (Int) -> Unit,
 ) : TransportPacketSender {
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile
     private var closed = false
     private var nativeHandle = 0L
@@ -46,6 +62,22 @@ internal class RistSender(
 
     fun onLinkMaskNative(connectedMask: Int) {
         if (!closed) onLinkMaskChanged(connectedMask)
+    }
+
+    fun onStatsNative(
+        peerId: Int,
+        rttMs: Int,
+        sentPackets: Long,
+        retransmittedPackets: Long,
+        bitrateBps: Long,
+        retryBitrateBps: Long,
+    ) {
+        if (closed) return
+        val stats = RistSenderStats(
+            peerId, rttMs, sentPackets, retransmittedPackets, bitrateBps,
+            retryBitrateBps, SystemClock.elapsedRealtime(),
+        )
+        mainHandler.post { if (!closed) onStats(stats) }
     }
 
     @Synchronized

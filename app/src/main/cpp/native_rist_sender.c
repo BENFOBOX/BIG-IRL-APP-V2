@@ -3,6 +3,7 @@
 #include <jni.h>
 #include <librist/librist.h>
 #include <librist/peer.h>
+#include <librist/stats.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -57,6 +58,7 @@ typedef struct {
   JavaVM *jvm;
   jobject callback;
   jmethodID callback_method;
+  jmethodID stats_callback_method;
   struct rist_peer *peers[MAX_RIST_PATHS];
   bool peer_connected[MAX_RIST_PATHS];
   int peer_network_mask[MAX_RIST_PATHS];
@@ -64,6 +66,36 @@ typedef struct {
   int reported_link_mask;
   pthread_mutex_t status_mutex;
 } RistSender;
+
+static int sender_stats(void *opaque, const struct rist_stats *stats) {
+  RistSender *sender = opaque;
+  if (stats == NULL) return 0;
+  if (stats->stats_type == RIST_STATS_SENDER_PEER) {
+    JNIEnv *env = NULL;
+    bool attached = false;
+    jint result = (*sender->jvm)->GetEnv(sender->jvm, (void **)&env, JNI_VERSION_1_6);
+    if (result == JNI_EDETACHED) {
+      if ((*sender->jvm)->AttachCurrentThread(sender->jvm, (void **)&env, NULL) == JNI_OK) {
+        attached = true;
+      }
+    }
+    if (env != NULL) {
+      const struct rist_stats_sender_peer *peer = &stats->stats.sender_peer;
+      (*env)->CallVoidMethod(
+          env, sender->callback, sender->stats_callback_method,
+          (jint)peer->peer_id, (jint)peer->rtt,
+          (jlong)peer->sent, (jlong)peer->retransmitted,
+          (jlong)peer->bandwidth, (jlong)peer->retry_bandwidth);
+      if ((*env)->ExceptionCheck(env)) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "RIST stats callback failed");
+        (*env)->ExceptionClear(env);
+      }
+      if (attached) (*sender->jvm)->DetachCurrentThread(sender->jvm);
+    }
+  }
+  rist_stats_free(stats);
+  return 0;
+}
 
 static int log_message(void *opaque, enum rist_log_level level, const char *message) {
   (void)opaque;
@@ -231,8 +263,10 @@ Java_uk_co_bigirl_sender_RistNative_createNative(
   }
   sender->callback_method = (*env)->GetMethodID(
       env, callback_class, "onLinkMaskNative", "(I)V");
+  sender->stats_callback_method = (*env)->GetMethodID(
+      env, callback_class, "onStatsNative", "(IIJJJJ)V");
   (*env)->DeleteLocalRef(env, callback_class);
-  if (sender->callback_method == NULL) {
+  if (sender->callback_method == NULL || sender->stats_callback_method == NULL) {
     set_create_error("Could not find RIST callback method");
     destroy_sender(sender);
     (*env)->ReleaseStringUTFChars(env, endpoint, endpoint_text);
@@ -334,6 +368,11 @@ Java_uk_co_bigirl_sender_RistNative_createNative(
   if (rist_connection_status_callback_set(
           sender->context, connection_status, sender) != 0) {
     set_create_error("Could not register RIST connection callback");
+    destroy_sender(sender);
+    return 0;
+  }
+  if (rist_stats_callback_set(sender->context, 1000, sender_stats, sender) != 0) {
+    set_create_error("Could not register RIST statistics callback");
     destroy_sender(sender);
     return 0;
   }

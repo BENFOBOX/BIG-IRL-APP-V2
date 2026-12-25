@@ -82,12 +82,18 @@ internal class RemoteTestController(private val service: StreamingService) {
     var status by mutableStateOf("Remote tests disabled")
         private set
     private var ownsStream = false
+    private var adaptive: RistAdaptiveController? = null
+    private var latestRistStats: RistSenderStats? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
     private var generation = 0L
     private val listener = object : StreamingService.Listener {
         override fun onStreamState(state: StreamingService.StreamState) = Unit
-        override fun onStreamStopped() { ownsStream = false }
+        override fun onStreamStopped() {
+            ownsStream = false
+            adaptive = null
+            latestRistStats = null
+        }
     }
 
     init {
@@ -120,6 +126,25 @@ internal class RemoteTestController(private val service: StreamingService) {
         scope.cancel()
     }
 
+    fun onRistStats(stats: RistSenderStats) {
+        if (!ownsStream || !service.currentState().wantsStreaming) return
+        latestRistStats = stats
+        val state = service.currentState()
+        if (!state.isStreaming) return
+        adaptive?.observe(SystemClock.elapsedRealtime(), stats, state.bitrateKbps)?.let {
+            applyAdaptiveBitrate(it)
+        }
+    }
+
+    private fun applyAdaptiveBitrate(bitrate: Int) {
+        if (service.setAdaptiveVideoBitrateKbps(bitrate.toLong())) {
+            status = "Adaptive test running | target $bitrate Kbps"
+        } else {
+            adaptive = null
+            status = "Adaptive test failed: bitrate change rejected"
+        }
+    }
+
     private suspend fun runSession(token: String, currentGeneration: Long) {
         val sessionEnd = SystemClock.elapsedRealtime() + MAX_SESSION_MS
         var lastContact = SystemClock.elapsedRealtime()
@@ -141,14 +166,19 @@ internal class RemoteTestController(private val service: StreamingService) {
                         "Test stopped: controller connection lost"
                     }
                 }
+                if (ownsStream && service.currentState().isStreaming) {
+                    adaptive?.tick(now)?.let { applyAdaptiveBitrate(it) }
+                }
                 delay(250)
             }
         }
         try {
             while (enabled && SystemClock.elapsedRealtime() < sessionEnd) {
                 val state = service.currentState()
-                if (ownsStream && state.isStreaming && status == "Test started; connecting") {
-                    status = "Test running"
+                if (ownsStream && state.isStreaming &&
+                    (status == "Test started; connecting" || status == "Adaptive test started; connecting")
+                ) {
+                    status = if (adaptive != null) "Adaptive test running" else "Test running"
                 }
                 val network = readPhoneNetworkState(service)
                 val report = JSONObject()
@@ -163,6 +193,14 @@ internal class RemoteTestController(private val service: StreamingService) {
                     .put("bitrate_kbps", state.bitrateKbps)
                     .put("target_kbps", state.requestedBitrateKbps)
                     .put("rist_links", state.ristLinksConnected)
+                    .put("adaptive", adaptive != null)
+                    .put("rist_rtt_ms", latestRistStats?.rttMs ?: 0)
+                    .put("rist_stats_age_ms", latestRistStats?.let {
+                        SystemClock.elapsedRealtime() - it.sampledAtMs
+                    } ?: -1)
+                    .put("rist_sent_packets", latestRistStats?.sentPackets ?: 0)
+                    .put("rist_retransmitted_packets", latestRistStats?.retransmittedPackets ?: 0)
+                    .put("rist_retry_bps", latestRistStats?.retryBitrateBps ?: 0)
                     .put("active_transport", network.activeTransport)
                     .put("wifi_available", network.wifiAvailable)
                     .put("cellular_available", network.cellularAvailable)
@@ -206,6 +244,7 @@ internal class RemoteTestController(private val service: StreamingService) {
                                         bitrate - service.currentState().requestedBitrateKbps.toInt(),
                                     )
                                 ) {
+                                    adaptive = null
                                     "Test running | target $bitrate Kbps"
                                 } else {
                                     "Rejected: no owned test or invalid bitrate"
@@ -225,6 +264,7 @@ internal class RemoteTestController(private val service: StreamingService) {
                                 }
                                 val bitrate = command.optInt("bitrate_kbps", 0)
                                 val seconds = command.optInt("duration_seconds", 0)
+                                val adaptiveRequested = command.opt("adaptive") == true
                                 val endpoint = when (mode) {
                                     "rist_private" -> "rist://100.68.249.56:11000"
                                     "rist_public" -> TransportMode.RIST.defaultEndpoint
@@ -232,7 +272,9 @@ internal class RemoteTestController(private val service: StreamingService) {
                                     else -> ""
                                 }
                                 if (transport == null || profile == null ||
-                                    bitrate !in 1000..8000 || seconds !in 10..60
+                                    bitrate !in 1000..8000 || seconds !in 10..60 ||
+                                    (command.has("adaptive") && command.opt("adaptive") !is Boolean) ||
+                                    (adaptiveRequested && transport != TransportMode.RIST)
                                 ) {
                                     status = "Rejected: invalid test"
                                 } else {
@@ -243,9 +285,17 @@ internal class RemoteTestController(private val service: StreamingService) {
                                         service.prepareForRemoteTest() &&
                                         service.startTransport(transport, endpoint)
                                     if (started) {
-                                        val delta = bitrate - service.currentState().requestedBitrateKbps.toInt()
-                                        status = if (delta == 0 || service.adjustVideoBitrateKbps(delta)) {
-                                            "Test started; connecting"
+                                        val controller = if (adaptiveRequested) RistAdaptiveController(bitrate) else null
+                                        val initialBitrate = controller?.targetKbps ?: bitrate
+                                        val delta = initialBitrate - service.currentState().requestedBitrateKbps.toInt()
+                                        val applied = if (controller != null) {
+                                            service.setAdaptiveVideoBitrateKbps(initialBitrate.toLong())
+                                        } else {
+                                            delta == 0 || service.adjustVideoBitrateKbps(delta)
+                                        }
+                                        status = if (applied) {
+                                            adaptive = controller
+                                            if (controller != null) "Adaptive test started; connecting" else "Test started; connecting"
                                         } else {
                                             service.stopStream()
                                             ownsStream = false
