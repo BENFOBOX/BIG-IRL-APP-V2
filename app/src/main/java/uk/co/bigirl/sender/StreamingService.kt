@@ -1028,6 +1028,16 @@ class StreamingService : Service(), ConnectChecker {
             stream.startStream(
                 outputEndpoint,
             )
+            if (state.requestedBitrateKbps != state.profile.videoBitrate / 1000L) {
+                runCatching {
+                    applyVideoBitrateWhenRunning(stream.isStreaming, state.requestedBitrateKbps) {
+                        stream.setVideoBitrateOnFly(it)
+                    }
+                }.onFailure { error ->
+                    Log.e(TAG, "Could not apply requested bitrate after starting", error)
+                    updateMessage("Bitrate change failed")
+                }
+            }
 
             true
         } catch (error: Throwable) {
@@ -1193,7 +1203,9 @@ class StreamingService : Service(), ConnectChecker {
         if (!state.wantsStreaming) return false
         val next = (state.requestedBitrateKbps + deltaKbps).coerceIn(1_000L, 20_000L)
         return runCatching {
-            stream.setVideoBitrateOnFly((next * 1000L).toInt())
+            applyVideoBitrateWhenRunning(stream.isStreaming, next) {
+                stream.setVideoBitrateOnFly(it)
+            }
             state = state.copy(requestedBitrateKbps = next)
             publishState()
             if (kotlin.math.abs(deltaKbps) >= 1_000) stream.requestKeyframe()
@@ -1302,6 +1314,7 @@ class StreamingService : Service(), ConnectChecker {
     }
 
     override fun onConnectionSuccess() {
+        if (!state.wantsStreaming) return
         Log.i(TAG, "${state.transportMode.label} connected")
         StreamDiagnostics.append(
             this,
@@ -1337,6 +1350,7 @@ class StreamingService : Service(), ConnectChecker {
     override fun onConnectionFailed(
         reason: String,
     ) {
+        if (!state.wantsStreaming) return
         val detail =
             reason.ifBlank {
                 "connection failed"
