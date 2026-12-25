@@ -30,7 +30,9 @@ def valid_command(command):
                 and 1000 <= command["bitrate_kbps"] <= 8000
             )
             or (
-                command.get("mode") in ("rist_private", "rist_public", "srt_public")
+                command.get("mode") in (
+                    "rist_private", "rist_public", "rist_wifi", "rist_multipath", "srt_public",
+                )
                 and type(command.get("adaptive", False)) is bool
                 and (not command.get("adaptive", False)
                      or command.get("mode") in ("rist_private", "rist_public"))
@@ -106,7 +108,9 @@ def main():
     parser.add_argument("action", choices=("serve", "queue", "stop", "bitrate", "status"))
     parser.add_argument("--bind", default="100.68.249.56")
     parser.add_argument("--port", type=int, default=8091)
-    parser.add_argument("--mode", choices=("rist_private", "rist_public", "srt_public"))
+    parser.add_argument("--mode", choices=(
+        "rist_private", "rist_public", "rist_wifi", "rist_multipath", "srt_public",
+    ))
     parser.add_argument("--profile", choices=("RELIABLE_720P30", "MAXIMUM_1080P60"))
     parser.add_argument("--bitrate-kbps", type=int, default=3500)
     parser.add_argument("--duration-seconds", type=int, default=30)

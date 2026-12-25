@@ -57,6 +57,14 @@ class CommandTest(unittest.TestCase):
         command["adaptive"] = "true"
         self.assertFalse(controller.valid_command(command))
 
+    def test_wifi_and_multipath_are_fixed_rate_only(self):
+        for mode in ("rist_wifi", "rist_multipath"):
+            command = self.command()
+            command["mode"] = mode
+            self.assertTrue(controller.valid_command(command))
+            command["adaptive"] = True
+            self.assertFalse(controller.valid_command(command))
+
     def test_bitrate_command_is_bounded(self):
         command = self.command()
         command["mode"] = "bitrate"

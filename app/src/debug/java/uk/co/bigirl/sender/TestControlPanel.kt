@@ -193,6 +193,7 @@ internal class RemoteTestController(private val service: StreamingService) {
                     .put("bitrate_kbps", state.bitrateKbps)
                     .put("target_kbps", state.requestedBitrateKbps)
                     .put("rist_links", state.ristLinksConnected)
+                    .put("rist_path_mask", state.ristPathMask)
                     .put("adaptive", adaptive != null)
                     .put("rist_rtt_ms", latestRistStats?.rttMs ?: 0)
                     .put("rist_stats_age_ms", latestRistStats?.let {
@@ -254,6 +255,8 @@ internal class RemoteTestController(private val service: StreamingService) {
                             } else {
                                 val transport = when (mode) {
                                     "rist_private", "rist_public" -> TransportMode.RIST
+                                    "rist_wifi" -> TransportMode.RIST_WIFI
+                                    "rist_multipath" -> TransportMode.RIST_MULTIPATH
                                     "srt_public" -> TransportMode.SINGLE_SRT
                                     else -> null
                                 }
@@ -268,6 +271,8 @@ internal class RemoteTestController(private val service: StreamingService) {
                                 val endpoint = when (mode) {
                                     "rist_private" -> "rist://100.68.249.56:11000"
                                     "rist_public" -> TransportMode.RIST.defaultEndpoint
+                                    "rist_wifi" -> TransportMode.RIST_WIFI.defaultEndpoint
+                                    "rist_multipath" -> TransportMode.RIST_MULTIPATH.defaultEndpoint
                                     "srt_public" -> TransportMode.SINGLE_SRT.defaultEndpoint
                                     else -> ""
                                 }
