@@ -1,22 +1,16 @@
 package uk.co.bigirl.sender
 
 import android.os.SystemClock
-import android.view.WindowManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import java.net.URL
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
@@ -25,7 +19,12 @@ import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -77,51 +76,76 @@ private fun request(path: String, token: String, body: JSONObject? = null): JSON
     }
 }
 
-@Composable
-internal fun TestControlPanel(service: StreamingService?) {
-    val activity = LocalContext.current as MainActivity
-    var token by remember { mutableStateOf("") }
-    var enabled by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Remote tests disabled") }
-    var ownsStream by remember { mutableStateOf(false) }
-
-    DisposableEffect(activity, service) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) enabled = false
-        }
-        val listener = object : StreamingService.Listener {
-            override fun onStreamState(state: StreamingService.StreamState) = Unit
-            override fun onStreamStopped() { ownsStream = false }
-        }
-        activity.lifecycle.addObserver(observer)
-        service?.addListener(listener)
-        onDispose {
-            activity.lifecycle.removeObserver(observer)
-            enabled = false
-            if (ownsStream) service?.stopStream()
-            ownsStream = false
-            service?.removeListener(listener)
-        }
+internal class RemoteTestController(private val service: StreamingService) {
+    var enabled by mutableStateOf(false)
+        private set
+    var status by mutableStateOf("Remote tests disabled")
+        private set
+    private var ownsStream = false
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var job: Job? = null
+    private var generation = 0L
+    private val listener = object : StreamingService.Listener {
+        override fun onStreamState(state: StreamingService.StreamState) = Unit
+        override fun onStreamStopped() { ownsStream = false }
     }
 
-    LaunchedEffect(enabled, service) {
-        if (!enabled || service == null) return@LaunchedEffect
-        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    init {
+        service.addListener(listener)
+    }
+
+    fun enable(token: String) {
+        if (enabled || token.length < 24) return
+        enabled = true
+        status = "Waiting for Nano"
+        service.refreshTestControlNotification()
+        val currentGeneration = ++generation
+        job = scope.launch { runSession(token, currentGeneration) }
+    }
+
+    fun disable() {
+        enabled = false
+        generation++
+        job?.cancel()
+        job = null
+        if (ownsStream) service.stopStream()
+        ownsStream = false
+        status = "Remote tests disabled"
+        service.refreshTestControlNotification()
+    }
+
+    fun close() {
+        disable()
+        service.removeListener(listener)
+        scope.cancel()
+    }
+
+    private suspend fun runSession(token: String, currentGeneration: Long) {
         val sessionEnd = SystemClock.elapsedRealtime() + MAX_SESSION_MS
         var lastContact = SystemClock.elapsedRealtime()
         var testEnd = 0L
         var commandId = ""
         val session = UUID.randomUUID().toString()
-        try {
-            while (enabled && SystemClock.elapsedRealtime() < sessionEnd) {
-                val now = SystemClock.elapsedRealtime()
-                if (ownsStream && (now >= testEnd || now - lastContact > MAX_OFFLINE_MS)) {
+        val watchdog = scope.launch {
+            while (enabled && generation == currentGeneration) {
+                if (ownsStream && remoteTestMustStop(
+                        SystemClock.elapsedRealtime(), testEnd, lastContact, MAX_OFFLINE_MS,
+                    )
+                ) {
                     service.stopStream()
                     ownsStream = false
                     status = "Test stopped"
                 }
+                delay(250)
+            }
+        }
+        try {
+            while (enabled && SystemClock.elapsedRealtime() < sessionEnd) {
                 val state = service.currentState()
-                val network = readPhoneNetworkState(activity)
+                if (ownsStream && state.isStreaming && status == "Test started; connecting") {
+                    status = "Test running"
+                }
+                val network = readPhoneNetworkState(service)
                 val report = JSONObject()
                     .put("session", session)
                     .put("id", commandId)
@@ -191,20 +215,20 @@ internal fun TestControlPanel(service: StreamingService?) {
                                     else -> ""
                                 }
                                 if (transport == null || profile == null ||
-                                    bitrate !in 1000..8000 || seconds !in 10..60 ||
-                                    !service.currentState().isPrepared
+                                    bitrate !in 1000..8000 || seconds !in 10..60
                                 ) {
-                                    status = "Rejected: invalid test or preview unavailable"
+                                    status = "Rejected: invalid test"
                                 } else {
                                     testEnd = SystemClock.elapsedRealtime() + seconds * 1000L
+                                    ownsStream = true
                                     val started = service.selectTransport(transport) &&
                                         service.selectProfile(profile) &&
+                                        service.prepareForRemoteTest() &&
                                         service.startTransport(transport, endpoint)
                                     if (started) {
-                                        ownsStream = true
                                         val delta = bitrate - service.currentState().requestedBitrateKbps.toInt()
                                         status = if (delta == 0 || service.adjustVideoBitrateKbps(delta)) {
-                                            "Test running"
+                                            "Test started; connecting"
                                         } else {
                                             service.stopStream()
                                             ownsStream = false
@@ -225,16 +249,25 @@ internal fun TestControlPanel(service: StreamingService?) {
                 delay(2_000)
             }
         } finally {
-            if (ownsStream) service.stopStream()
-            ownsStream = false
-            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            enabled = false
+            watchdog.cancel()
+            if (generation == currentGeneration) {
+                if (ownsStream) service.stopStream()
+                ownsStream = false
+                enabled = false
+                status = "Remote tests disabled"
+                service.refreshTestControlNotification()
+            }
         }
     }
+}
 
+@Composable
+internal fun TestControlPanel(service: StreamingService?) {
+    var token by remember { mutableStateOf("") }
+    val controller = service?.testController
     Column {
-        Text("Debug test control: $status")
-        if (!enabled) {
+        Text("Debug test control: ${controller?.status ?: "Service unavailable"}")
+        if (controller?.enabled != true) {
             OutlinedTextField(
                 value = token,
                 onValueChange = { token = it.trim() },
@@ -244,11 +277,10 @@ internal fun TestControlPanel(service: StreamingService?) {
             )
         }
         Button(
-            enabled = service != null && (enabled || token.length >= 24),
+            enabled = controller != null && (controller.enabled || token.length >= 24),
             onClick = {
-                enabled = !enabled
-                status = if (enabled) "Waiting for Nano" else "Remote tests disabled"
+                if (controller?.enabled == true) controller.disable() else controller?.enable(token)
             },
-        ) { Text(if (enabled) "Disable remote tests" else "Enable remote tests (15 min)") }
+        ) { Text(if (controller?.enabled == true) "Disable remote tests" else "Enable remote tests (15 min)") }
     }
 }

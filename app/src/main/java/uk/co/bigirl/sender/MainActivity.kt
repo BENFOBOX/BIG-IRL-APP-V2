@@ -189,7 +189,7 @@ class MainActivity : ComponentActivity() {
                 Handler(Looper.getMainLooper()).post {
                     Toast.makeText(
                         this,
-                        "StreamBox unavailable. Turn on Tailscale, then tap STREAMBOX.",
+                        "StreamBox unreachable. Check Tailscale and your connection, then tap STREAMBOX.",
                         Toast.LENGTH_LONG,
                     ).show()
                 }

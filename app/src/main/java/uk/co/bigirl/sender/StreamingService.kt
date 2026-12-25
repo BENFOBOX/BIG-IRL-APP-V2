@@ -162,6 +162,7 @@ class StreamingService : Service(), ConnectChecker {
     private val binder = LocalBinder()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArraySet<Listener>()
+    internal val testController by lazy { RemoteTestController(this) }
 
     private lateinit var stream: StreamBase
 
@@ -522,35 +523,7 @@ class StreamingService : Service(), ConnectChecker {
             }
 
             if (!state.isPrepared) {
-                updateMessage(
-                    "Preparing ${profile.label}",
-                )
-
-                val videoReady = stream.prepareVideo(
-                    profile.width,
-                    profile.height,
-                    profile.videoBitrate,
-                    profile.fps,
-                )
-
-                val audioReady = stream.prepareAudio(
-                    profile.sampleRate,
-                    true,
-                    profile.audioBitrate,
-                )
-
-                if (!videoReady || !audioReady) {
-                    updateMessage(
-                        "Encoder preparation failed",
-                    )
-
-                    return false
-                }
-
-                state = state.copy(
-                    isPrepared = true,
-                    profile = profile,
-                )
+                if (!prepareEncoders(profile)) return false
             }
 
             if (stream.isOnPreview) {
@@ -602,6 +575,29 @@ class StreamingService : Service(), ConnectChecker {
         }
     }
 
+    private fun prepareEncoders(profile: StreamProfile): Boolean {
+        updateMessage("Preparing ${profile.label}")
+        val videoReady = stream.prepareVideo(
+            profile.width, profile.height, profile.videoBitrate, profile.fps,
+        )
+        val audioReady = stream.prepareAudio(profile.sampleRate, true, profile.audioBitrate)
+        if (!videoReady || !audioReady) {
+            updateMessage("Encoder preparation failed")
+            return false
+        }
+        state = state.copy(isPrepared = true, profile = profile)
+        return true
+    }
+
+    internal fun prepareForRemoteTest(): Boolean {
+        if (state.isPrepared) return true
+        return runCatching { prepareEncoders(state.profile) }.getOrElse { error ->
+            Log.e(TAG, "Remote test encoder preparation failed", error)
+            updateMessage("Test preparation failed: ${error.message ?: error.javaClass.simpleName}")
+            false
+        }
+    }
+
     fun selectProfile(
         profile: StreamProfile,
     ): Boolean {
@@ -623,7 +619,7 @@ class StreamingService : Service(), ConnectChecker {
         return try {
             rebuildForProfile(profile)
 
-            activeSurface?.let { surface ->
+            activeSurface?.takeIf { it.holder.surface.isValid }?.let { surface ->
                 prepareAndAttachPreview(
                     surface,
                     profile,
@@ -1454,6 +1450,7 @@ class StreamingService : Service(), ConnectChecker {
     }
 
     override fun onDestroy() {
+        testController.close()
         if (state.wantsStreaming && state.endpoint.isNotBlank()) {
             StreamDiagnostics.markAttempt(
                 this,
@@ -1584,9 +1581,9 @@ class StreamingService : Service(), ConnectChecker {
             .setContentTitle(
                 "BIG IRL APP V2",
             )
-            .setContentText(message)
+            .setContentText(if (testController.enabled) "$message | Remote tests enabled" else message)
             .setOngoing(
-                state.wantsStreaming,
+                state.wantsStreaming || testController.enabled,
             )
             .setContentIntent(
                 pendingIntent,
@@ -1594,5 +1591,12 @@ class StreamingService : Service(), ConnectChecker {
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "KILL STREAM", killPendingIntent)
             .setOnlyAlertOnce(true)
             .build()
+    }
+
+    internal fun refreshTestControlNotification() {
+        getSystemService(NotificationManager::class.java).notify(
+            NOTIFICATION_ID,
+            notification(state.message),
+        )
     }
 }
