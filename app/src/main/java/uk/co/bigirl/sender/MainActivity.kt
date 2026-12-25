@@ -694,6 +694,8 @@ private fun ControlPanel(
         modifier = panelModifier,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        TestControlPanel(service)
+
         OutlinedButton(
             modifier = Modifier.fillMaxWidth(),
             onClick = { onControlsSideChange(!controlsOnLeft) },

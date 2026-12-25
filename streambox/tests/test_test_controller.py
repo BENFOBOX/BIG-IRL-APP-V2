@@ -1,0 +1,105 @@
+import importlib.util
+import http.client
+import json
+import os
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "test-controller.py"
+spec = importlib.util.spec_from_file_location("test_controller", str(SCRIPT))
+controller = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(controller)
+
+
+class CommandTest(unittest.TestCase):
+    def command(self):
+        return {
+            "id": "test1",
+            "session": "session1",
+            "mode": "rist_private",
+            "profile": "MAXIMUM_1080P60",
+            "bitrate_kbps": 4000,
+            "duration_seconds": 30,
+            "expires_at": int(time.time()) + 60,
+        }
+
+    def test_allowed_bounded_test(self):
+        self.assertTrue(controller.valid_command(self.command()))
+
+    def test_rejects_expired_or_unbounded_tests(self):
+        for field, value in (("expires_at", 1), ("duration_seconds", 61),
+                             ("bitrate_kbps", 8001), ("mode", "other"),
+                             ("profile", "other")):
+            command = self.command()
+            command[field] = value
+            self.assertFalse(controller.valid_command(command), field)
+
+    def test_stop_does_not_require_a_profile(self):
+        self.assertTrue(controller.valid_command({
+            "id": "stop",
+            "session": "session1",
+            "mode": "stop",
+            "expires_at": int(time.time()) + 60,
+        }))
+
+    def test_status_files_are_private(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "status.json"
+            controller.write_json(path, {"ok": True})
+            self.assertEqual(os.stat(str(path)).st_mode & 0o777, 0o600)
+            self.assertEqual(path.read_text(encoding="utf-8"), '{"ok": true}')
+
+
+class ProtocolTest(unittest.TestCase):
+    def test_tls_pairing_status_and_single_delivery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            (home / "token").write_text("test-secret", encoding="utf-8")
+            subprocess.check_call(
+                ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                 "-keyout", str(home / "key.pem"), "-out", str(home / "cert.pem"),
+                 "-days", "1", "-subj", "/CN=localhost"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            previous_home = controller.HOME
+            controller.HOME = home
+            server = controller.HTTPServer(("127.0.0.1", 0), controller.Handler)
+            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls.load_cert_chain(str(home / "cert.pem"), str(home / "key.pem"))
+            server.socket = tls.wrap_socket(server.socket, server_side=True)
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                context = ssl.create_default_context(cafile=str(home / "cert.pem"))
+
+                def request(method, path, token, body=None):
+                    conn = http.client.HTTPSConnection("localhost", server.server_port, context=context)
+                    conn.request(method, path, body=body, headers={"Authorization": "Bearer " + token})
+                    response = conn.getresponse()
+                    result = response.status, json.loads(response.read().decode("utf-8"))
+                    conn.close()
+                    return result
+
+                self.assertEqual(request("GET", "/v1/next", "wrong")[0], 403)
+                self.assertEqual(request("POST", "/v1/status", "test-secret",
+                                         '{"session":"session1"}')[0], 200)
+                command = CommandTest().command()
+                controller.write_json(home / "command.json", command)
+                self.assertEqual(request("GET", "/v1/next", "test-secret")[1]["command"], command)
+                self.assertIsNone(request("GET", "/v1/next", "test-secret")[1]["command"])
+                self.assertEqual(json.loads((home / "status.json").read_text())["session"], "session1")
+            finally:
+                server.shutdown()
+                thread.join()
+                server.server_close()
+                controller.HOME = previous_home
+
+
+if __name__ == "__main__":
+    unittest.main()
