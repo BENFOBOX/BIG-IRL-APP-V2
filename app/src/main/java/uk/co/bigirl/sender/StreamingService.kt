@@ -24,7 +24,6 @@ import com.pedro.encoder.input.sources.video.Camera2Source
 import com.pedro.encoder.utils.gl.AspectRatioMode
 import com.pedro.library.base.StreamBase
 import com.pedro.library.generic.GenericStream
-import java.net.Inet4Address
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.CountDownLatch
@@ -1108,8 +1107,8 @@ class StreamingService : Service(), ConnectChecker {
         val pathSelection = checkNotNull(state.transportMode.networkPaths)
         val selectedWifi = wifiNetwork.takeIf { pathSelection.usesWifi }
         val selectedCellular = cellularNetwork.takeIf { pathSelection.usesCellular }
-        val wifiIp = selectedWifi?.let(::networkAddress)
-        val cellularIp = selectedCellular?.let(::networkAddress)
+        val wifiIp = selectedWifi?.let { networkAddress(it, config.host) }
+        val cellularIp = selectedCellular?.let { networkAddress(it, config.host) }
         val proxy = SrtlaProxy(
             applicationContext,
             config,
@@ -1129,20 +1128,11 @@ class StreamingService : Service(), ConnectChecker {
         return config.localSrtEndpoint(proxy.localSrtPort)
     }
 
-    private fun networkAddress(network: Network): String? =
+    private fun networkAddress(network: Network, receiverHost: String): String? =
         connectivityManager.getLinkProperties(network)
             ?.linkAddresses
             ?.map { it.address }
-            ?.filterNot {
-                it.isAnyLocalAddress ||
-                    it.isLoopbackAddress ||
-                    it.isLinkLocalAddress ||
-                    it.isMulticastAddress
-            }
-            ?.sortedByDescending { it is Inet4Address }
-            ?.firstOrNull()
-            ?.hostAddress
-            ?.substringBefore('%')
+            ?.let { selectSrtlaUplinkAddress(it, receiverHost) }
 
     private fun activeNetworkIsVpnOverCellular(): Boolean {
         val capabilities = connectivityManager.activeNetwork

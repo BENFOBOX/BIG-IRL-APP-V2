@@ -1,9 +1,24 @@
 package uk.co.bigirl.sender
 
 import android.net.Uri
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+
+internal fun selectSrtlaUplinkAddress(addresses: List<InetAddress>, receiverHost: String): String? =
+    addresses.asSequence()
+        .filterNot {
+            it.isAnyLocalAddress || it.isLoopbackAddress ||
+                it.isLinkLocalAddress || it.isMulticastAddress
+        }
+        .filter { ':' !in receiverHost || it is Inet6Address }
+        .sortedByDescending { it is Inet4Address }
+        .firstOrNull()
+        ?.hostAddress
+        ?.substringBefore('%')
 
 internal data class SrtlaConfig(
     val host: String,

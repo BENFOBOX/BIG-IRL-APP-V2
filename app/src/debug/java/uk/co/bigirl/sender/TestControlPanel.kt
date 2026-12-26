@@ -201,6 +201,8 @@ internal class RemoteTestController(private val service: StreamingService) {
                     .put("target_kbps", state.requestedBitrateKbps)
                     .put("rist_links", state.ristLinksConnected)
                     .put("rist_path_mask", state.ristPathMask)
+                    .put("srtla_links", state.srtlaLinksConnected)
+                    .put("srtla_links_total", state.srtlaLinksTotal)
                     .put("rist_wifi_kbps", freshRistPathRate(state.ristWifiRate, SystemClock.elapsedRealtime()) ?: -1)
                     .put("rist_sim_kbps", freshRistPathRate(state.ristSimRate, SystemClock.elapsedRealtime()) ?: -1)
                     .put("adaptive", adaptive != null)
@@ -266,6 +268,7 @@ internal class RemoteTestController(private val service: StreamingService) {
                                     "rist_private", "rist_public" -> TransportMode.RIST
                                     "rist_wifi" -> TransportMode.RIST_WIFI
                                     "rist_multipath" -> TransportMode.RIST_MULTIPATH
+                                    "srtla_multipath" -> TransportMode.SRTLA
                                     "srt_public" -> TransportMode.SINGLE_SRT
                                     else -> null
                                 }
@@ -282,6 +285,11 @@ internal class RemoteTestController(private val service: StreamingService) {
                                     "rist_public" -> TransportMode.RIST.defaultEndpoint
                                     "rist_wifi" -> TransportMode.RIST_WIFI.defaultEndpoint
                                     "rist_multipath" -> TransportMode.RIST_MULTIPATH.defaultEndpoint
+                                    "srtla_multipath" -> {
+                                        val host = TransportMode.RIST_MULTIPATH.defaultEndpoint
+                                            .removePrefix("rist://").substringBeforeLast(':')
+                                        "srtla://$host:10012?streamid=live"
+                                    }
                                     "srt_public" -> TransportMode.SINGLE_SRT.defaultEndpoint
                                     else -> ""
                                 }
