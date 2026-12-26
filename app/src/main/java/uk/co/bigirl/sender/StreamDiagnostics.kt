@@ -151,6 +151,8 @@ internal object StreamDiagnostics {
             appendLine("BIG IRL APP V2 - Stream diagnostic")
             appendLine("Generated: ${clock.format(Date())}")
             appendLine("App: ${context.packageName} ${packageInfo.versionName} (${packageInfo.versionCode})")
+            appendLine("Source commit: ${BuildConfig.SOURCE_COMMIT}")
+            appendLine("App source changes: ${if (BuildConfig.APP_SOURCE_DIRTY) "uncommitted" else "clean"}")
             appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("Uptime: ${SystemClock.elapsedRealtime() / 1_000}s")

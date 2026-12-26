@@ -155,6 +155,7 @@ class StreamingService : Service(), ConnectChecker {
         private const val STREAMBOX_CONNECT_TIMEOUT_MS = 2_000
         private const val STREAMBOX_READ_TIMEOUT_MS = 2_000
         private const val STREAMBOX_CONTROL_WAIT_MS = 3_000L
+        private const val EMBEDDED_CONTROL_WAIT_MS = 7_500L
         const val ACTION_KILL_STREAM = "uk.co.bigirl.sender.KILL_STREAM"
 
         private val RETRY_DELAYS_MS =
@@ -174,6 +175,7 @@ class StreamingService : Service(), ConnectChecker {
     private var retryIndex = 0
     private var retryRunnable: Runnable? = null
     private var userStopping = false
+    private var ristSessionStartConfirmed = false
     private var previewAttachInProgress = false
     private var appForeground = true
     private val connectivityManager by lazy {
@@ -458,6 +460,22 @@ class StreamingService : Service(), ConnectChecker {
 
         Thread {
             try {
+                val embeddedResult = EmbeddedNanoStatus.sendSessionCommand(command)
+                if (embeddedResult != null) {
+                    StreamDiagnostics.append(this, "StreamBox session $command via embedded Tailscale")
+                    successful.set(embeddedResult)
+                    if (!embeddedResult) {
+                        StreamDiagnostics.append(
+                            this,
+                            "StreamBox session $command failed over embedded Tailscale",
+                        )
+                    }
+                    return@Thread
+                }
+                StreamDiagnostics.append(
+                    this,
+                    "StreamBox session $command: embedded control unavailable; using direct route",
+                )
                 val connection = (
                     URL(
                         "$STREAMBOX_SESSION_BASE_URL/$command"
@@ -498,7 +516,11 @@ class StreamingService : Service(), ConnectChecker {
 
         val finished = runCatching {
             completed.await(
-                STREAMBOX_CONTROL_WAIT_MS,
+                if (EmbeddedNanoStatus.isAvailable()) {
+                    EMBEDDED_CONTROL_WAIT_MS
+                } else {
+                    STREAMBOX_CONTROL_WAIT_MS
+                },
                 TimeUnit.MILLISECONDS,
             )
         }.getOrDefault(false)
@@ -884,6 +906,7 @@ class StreamingService : Service(), ConnectChecker {
         mode: TransportMode,
         endpoint: String,
     ): Boolean {
+        if (state.wantsStreaming) return false
         val clean = endpoint.trim()
 
         /*
@@ -950,7 +973,9 @@ class StreamingService : Service(), ConnectChecker {
 
         if (!holdNetworksWhileStreaming(mode)) return false
 
-        if (usesRistSessionControl(mode) && !sendStreamBoxSessionCommand("start")) {
+        ristSessionStartConfirmed = usesRistSessionControl(mode) &&
+            sendStreamBoxSessionCommand("start")
+        if (usesRistSessionControl(mode) && !ristSessionStartConfirmed) {
             StreamDiagnostics.append(
                 this,
                 "StreamBox start control unavailable; continuing transport test",
@@ -1301,13 +1326,11 @@ class StreamingService : Service(), ConnectChecker {
             !finaliseRistRecording ||
                 sendStreamBoxSessionCommand("stop")
 
-        updateMessage(
-            if (recordingFinalised) {
-                "Stream stopped | recording finalised"
-            } else {
-                "Stream stopped | recording finalise request failed"
-            },
+        val message = streamStopMessage(
+            wasStreaming, finaliseRistRecording, ristSessionStartConfirmed, recordingFinalised,
         )
+        if (wasStreaming) ristSessionStartConfirmed = false
+        if (message != null) updateMessage(message) else publishState()
     }
 
     private fun updateMessage(

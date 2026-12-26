@@ -367,5 +367,6 @@ internal fun TestControlPanel(service: StreamingService?) {
                 controller?.enable(token, homeLan = true)
             }) { Text("Enable home Wi-Fi diagnostic (15 min)") }
         }
+        EmbeddedTailnetProbePanel()
     }
 }

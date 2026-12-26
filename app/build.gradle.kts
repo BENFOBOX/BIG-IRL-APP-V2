@@ -1,9 +1,72 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.File
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+
+val sourceCommit = providers.environmentVariable("GITHUB_SHA").orElse(
+    providers.exec {
+        workingDir(rootProject.projectDir)
+        commandLine("git", "rev-parse", "HEAD")
+    }.standardOutput.asText.map(String::trim),
+)
+val appSourceDirty = providers.exec {
+    workingDir(rootProject.projectDir)
+    commandLine("git", "status", "--porcelain", "--", "app")
+}.standardOutput.asText.map { it.isNotBlank() }
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val enableDebugTailnet = providers.gradleProperty("enableDebugTailnet")
+    .map(String::toBoolean).getOrElse(false)
+val debugTsnetAar = layout.buildDirectory.file("debug-dependencies/tsnet-android-0.3.0.aar")
+val verifyDebugTsnet by tasks.registering {
+    outputs.file(debugTsnetAar)
+    outputs.upToDateWhen { false }
+    doLast {
+        val output = debugTsnetAar.get().asFile
+        val expected = "35cf82309c50cdf44157d481900492aa50755f111ab9c4ea3380aa176cbb7cae"
+        fun digest(file: File): String {
+            val hash = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(65_536)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    hash.update(buffer, 0, count)
+                }
+            }
+            return hash.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        }
+        if (!output.isFile || digest(output) != expected) {
+            output.parentFile.mkdirs()
+            val temporary = File(output.parentFile, output.name + ".download")
+            try {
+                val url = URI(
+                    "https://github.com/jacobtabak/tsnet-android/releases/download/v0.3.0/tsnet-android-0.3.0.aar",
+                ).toURL()
+                val connection = url.openConnection().apply {
+                    connectTimeout = 30_000
+                    readTimeout = 120_000
+                }
+                connection.getInputStream().use { input ->
+                    temporary.outputStream().use { input.copyTo(it) }
+                }
+                check(digest(temporary) == expected) { "Debug tsnet AAR checksum mismatch" }
+                Files.move(
+                    temporary.toPath(), output.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                )
+            } finally {
+                temporary.delete()
+            }
+        }
+        check(digest(output) == expected) { "Debug tsnet AAR checksum mismatch" }
+    }
 }
 
 android {
@@ -13,19 +76,30 @@ android {
 
     defaultConfig {
         applicationId = "uk.co.bigirl.sender"
-        minSdk = 26
+        minSdk = if (enableDebugTailnet) 29 else 26
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0-alpha01"
+        buildConfigField("String", "SOURCE_COMMIT", "\"${sourceCommit.get()}\"")
+        buildConfigField("boolean", "APP_SOURCE_DIRTY", appSourceDirty.get().toString())
         ndk {
             abiFilters += "arm64-v8a"
         }
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     sourceSets.getByName("main") {
         jniLibs.srcDir(layout.buildDirectory.dir("generated/jniLibs"))
+    }
+    sourceSets.getByName("debug") {
+        java.srcDir(if (enableDebugTailnet) "src/tailnet/java" else "src/noTailnet/java")
+    }
+    if (enableDebugTailnet) {
+        sourceSets.getByName("testDebug").java.srcDir("src/testTailnet/java")
     }
 
     compileOptions {
@@ -50,7 +124,11 @@ dependencies {
     implementation("com.github.pedroSG94.RootEncoder:library:2.8.2")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+    if (enableDebugTailnet) {
+        debugImplementation(files(verifyDebugTsnet))
+    }
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
 
 val buildNativeTransportsForAndroid by tasks.registering(Exec::class) {

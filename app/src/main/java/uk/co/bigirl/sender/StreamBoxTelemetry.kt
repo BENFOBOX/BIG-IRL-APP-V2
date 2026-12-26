@@ -39,6 +39,12 @@ data class PhoneNetworkState(
 }
 
 suspend fun isStreamBoxReachableOverTailscale(): Boolean = withContext(Dispatchers.IO) {
+    if (runCatching {
+            EmbeddedNanoStatus.readStatus()?.let { JSONObject(it); true } ?: false
+        }.getOrDefault(false)
+    ) {
+        return@withContext true
+    }
     var connection: HttpURLConnection? = null
     try {
         val probe = (URL("http://100.68.249.56:8082/status").openConnection() as HttpURLConnection).apply {
@@ -56,6 +62,13 @@ suspend fun isStreamBoxReachableOverTailscale(): Boolean = withContext(Dispatche
 }
 
 suspend fun fetchStreamBoxTelemetry(): StreamBoxTelemetry = withContext(Dispatchers.IO) {
+    try {
+        EmbeddedNanoStatus.readStatus()?.let { body ->
+            return@withContext parseStreamBoxTelemetry(body, "Embedded Tailscale")
+        }
+    } catch (_: Exception) {
+        // Continue through existing LAN and Tailscale routes.
+    }
     val endpoints = listOf(
         "LAN" to "http://192.168.1.27:8082/status",
         "Tailscale" to "http://100.68.249.56:8082/status",
@@ -76,17 +89,7 @@ suspend fun fetchStreamBoxTelemetry(): StreamBoxTelemetry = withContext(Dispatch
                 continue
             }
             val body = probe.inputStream.bufferedReader().use { it.readText() }
-            val json = JSONObject(body)
-            return@withContext StreamBoxTelemetry(
-                online = true,
-                connected = json.optBoolean("connected", false),
-                receivedKbps = json.optLong("received_kbps", 0),
-                width = json.optInt("width", 0),
-                height = json.optInt("height", 0),
-                fps = json.optDouble("fps", 0.0),
-                nanoTemperatureC = json.optDouble("temperature_c", 0.0),
-                probeStatus = "$route probe succeeded (HTTP $responseCode)",
-            )
+            return@withContext parseStreamBoxTelemetry(body, route, responseCode)
         } catch (error: Exception) {
             lastFailure = "$route probe failed: ${error.javaClass.simpleName}: ${error.message ?: "no details"}"
         } finally {
@@ -94,6 +97,24 @@ suspend fun fetchStreamBoxTelemetry(): StreamBoxTelemetry = withContext(Dispatch
         }
     }
     StreamBoxTelemetry(probeStatus = lastFailure)
+}
+
+private fun parseStreamBoxTelemetry(
+    body: String,
+    route: String,
+    responseCode: Int = 200,
+): StreamBoxTelemetry {
+    val json = JSONObject(body)
+    return StreamBoxTelemetry(
+        online = true,
+        connected = json.optBoolean("connected", false),
+        receivedKbps = json.optLong("received_kbps", 0),
+        width = json.optInt("width", 0),
+        height = json.optInt("height", 0),
+        fps = json.optDouble("fps", 0.0),
+        nanoTemperatureC = json.optDouble("temperature_c", 0.0),
+        probeStatus = "$route probe succeeded (HTTP $responseCode)",
+    )
 }
 
 fun readPhoneNetworkState(context: Context): PhoneNetworkState {

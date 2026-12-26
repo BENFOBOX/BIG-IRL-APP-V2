@@ -37,7 +37,7 @@ jobs:
 
       - name: Install Android NDK and Meson
         run: |
-          sdkmanager --install "ndk;27.2.12479018"
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
           sudo apt-get update
           sudo apt-get install --yes cmake meson ninja-build
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
@@ -48,7 +48,9 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Test and build debug APK
-        run: gradle --no-daemon test assembleDebug --stacktrace
+        run: >-
+          gradle --no-daemon --max-workers=2 -PenableDebugTailnet=true
+          :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
       - name: Upload reports if build fails
         if: failure()
