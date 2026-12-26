@@ -12,6 +12,16 @@ enum class NetworkPathSelection(
         get() = if (usesWifi && usesCellular) 2 else 1
 }
 
+internal fun selectedPathOverlayLabel(
+    selection: NetworkPathSelection?,
+    wantsStreaming: Boolean,
+    wifi: Boolean,
+): String? {
+    if (!wantsStreaming || selection == null) return null
+    val selected = if (wifi) selection.usesWifi else selection.usesCellular
+    return if (selected) "selected" else "not selected"
+}
+
 internal fun shouldUseActiveDefaultNetwork(
     selectedNetworkHandles: Pair<Long?, Long?>,
     activeNetworkHandle: Long?,

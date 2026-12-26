@@ -8,6 +8,16 @@ import org.junit.Test
 class TransportModePathTest {
 
     @Test
+    fun selectedPathLabelsDoNotConfuseSelectionWithDefaultRouteOrConnection() {
+        assertEquals("selected", selectedPathOverlayLabel(NetworkPathSelection.WIFI_AND_SIM, true, true))
+        assertEquals("selected", selectedPathOverlayLabel(NetworkPathSelection.WIFI_AND_SIM, true, false))
+        assertEquals("not selected", selectedPathOverlayLabel(NetworkPathSelection.SIM_ONLY, true, true))
+        assertEquals("selected", selectedPathOverlayLabel(NetworkPathSelection.SIM_ONLY, true, false))
+        assertEquals(null, selectedPathOverlayLabel(NetworkPathSelection.WIFI_AND_SIM, false, false))
+        assertEquals(null, selectedPathOverlayLabel(null, true, false))
+    }
+
+    @Test
     fun exposesWifiSimAndCombinedSrtlaAndRistTests() {
         assertEquals(NetworkPathSelection.WIFI_ONLY, TransportMode.SRTLA_WIFI.networkPaths)
         assertEquals(NetworkPathSelection.SIM_ONLY, TransportMode.SRTLA_SIM.networkPaths)

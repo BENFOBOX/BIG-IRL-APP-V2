@@ -38,6 +38,23 @@ data class PhoneNetworkState(
             (activeTransport == "vpn" && activeVpnOverCellular)
 }
 
+suspend fun isStreamBoxReachableOverTailscale(): Boolean = withContext(Dispatchers.IO) {
+    var connection: HttpURLConnection? = null
+    try {
+        val probe = (URL("http://100.68.249.56:8082/status").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 1_200
+            readTimeout = 1_200
+            requestMethod = "GET"
+        }
+        connection = probe
+        probe.responseCode in 200..299
+    } catch (_: Exception) {
+        false
+    } finally {
+        connection?.disconnect()
+    }
+}
+
 suspend fun fetchStreamBoxTelemetry(): StreamBoxTelemetry = withContext(Dispatchers.IO) {
     val endpoints = listOf(
         "LAN" to "http://192.168.1.27:8082/status",

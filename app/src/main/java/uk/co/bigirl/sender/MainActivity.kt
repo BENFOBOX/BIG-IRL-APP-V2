@@ -18,11 +18,7 @@ import android.app.PendingIntent
 import android.graphics.drawable.Icon
 import android.util.Rational
 import android.os.IBinder
-import android.os.Handler
-import android.os.Looper
 import android.view.SurfaceHolder
-import java.net.HttpURLConnection
-import java.net.URL
 import android.view.SurfaceView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -160,51 +156,9 @@ class MainActivity : ComponentActivity() {
         bindService(intent, connection, Context.BIND_AUTO_CREATE)
     }
 
-    override fun onResume() {
-        super.onResume()
-        checkTailscaleReminder()
-    }
-
-    private fun checkTailscaleReminder() {
-        Thread {
-            val reachable = runCatching {
-                val connection = (
-                    URL(STREAMBOX_STATUS_URL)
-                        .openConnection()
-                    as HttpURLConnection
-                ).apply {
-                    connectTimeout = 1200
-                    readTimeout = 1200
-                    requestMethod = "GET"
-                }
-
-                try {
-                    connection.responseCode in 200..399
-                } finally {
-                    connection.disconnect()
-                }
-            }.getOrDefault(false)
-
-            if (!reachable) {
-                Handler(Looper.getMainLooper()).post {
-                    Toast.makeText(
-                        this,
-                        "StreamBox unreachable. Check Tailscale and your connection, then tap STREAMBOX.",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                }
-            }
-        }.start()
-    }
-
     override fun onDestroy() {
         if (service != null) runCatching { unbindService(connection) }
         super.onDestroy()
-    }
-
-    private companion object {
-        const val STREAMBOX_STATUS_URL =
-            "http://100.68.249.56:8082/status"
     }
 }
 
@@ -275,6 +229,7 @@ private fun BigIrlV2(service: StreamingService?, pipMode: Boolean) {
     var surfaceReady by remember { mutableStateOf<SurfaceView?>(null) }
     var streamBoxTelemetry by remember { mutableStateOf(StreamBoxTelemetry()) }
     var phoneNetworkState by remember { mutableStateOf(readPhoneNetworkState(context)) }
+    var tailscaleNanoReachable by remember { mutableStateOf<Boolean?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -326,6 +281,13 @@ private fun BigIrlV2(service: StreamingService?, pipMode: Boolean) {
         }
     }
 
+    LaunchedEffect(Unit) {
+        while (true) {
+            tailscaleNanoReachable = isStreamBoxReachableOverTailscale()
+            delay(5_000)
+        }
+    }
+
     val colours = darkColorScheme(
         primary = Color(0xFF51E1A6),
         onPrimary = Color(0xFF002116),
@@ -348,6 +310,7 @@ private fun BigIrlV2(service: StreamingService?, pipMode: Boolean) {
                     streamState = streamState,
                     streamBoxTelemetry = streamBoxTelemetry,
                     phoneNetworkState = phoneNetworkState,
+                    tailscaleNanoReachable = tailscaleNanoReachable,
                     onSurfaceReady = { surfaceReady = it },
                     onPermissionRequest = { permissionLauncher.launch(requiredPermissions()) },
                 )
@@ -364,6 +327,7 @@ private fun BigIrlV2(service: StreamingService?, pipMode: Boolean) {
                     controlsOnLeft = controlsOnLeft,
                     streamBoxTelemetry = streamBoxTelemetry,
                     phoneNetworkState = phoneNetworkState,
+                    tailscaleNanoReachable = tailscaleNanoReachable,
                     onSurfaceReady = { surfaceReady = it },
                     onPermissionRequest = { permissionLauncher.launch(requiredPermissions()) },
                     onEndpointChange = {
@@ -400,6 +364,7 @@ private fun BigIrlV2(service: StreamingService?, pipMode: Boolean) {
                     controlsOnLeft = controlsOnLeft,
                     streamBoxTelemetry = streamBoxTelemetry,
                     phoneNetworkState = phoneNetworkState,
+                    tailscaleNanoReachable = tailscaleNanoReachable,
                     onSurfaceReady = { surfaceReady = it },
                     onPermissionRequest = { permissionLauncher.launch(requiredPermissions()) },
                     onEndpointChange = {
@@ -441,6 +406,7 @@ private fun LandscapeStudio(
     controlsOnLeft: Boolean,
     streamBoxTelemetry: StreamBoxTelemetry,
     phoneNetworkState: PhoneNetworkState,
+    tailscaleNanoReachable: Boolean?,
     onSurfaceReady: (SurfaceView?) -> Unit,
     onPermissionRequest: () -> Unit,
     onEndpointChange: (String) -> Unit,
@@ -490,6 +456,7 @@ private fun LandscapeStudio(
             streamState = streamState,
             streamBoxTelemetry = streamBoxTelemetry,
             phoneNetworkState = phoneNetworkState,
+            tailscaleNanoReachable = tailscaleNanoReachable,
             onSurfaceReady = onSurfaceReady,
             onPermissionRequest = onPermissionRequest,
         )
@@ -533,6 +500,7 @@ private fun PortraitStudio(
     controlsOnLeft: Boolean,
     streamBoxTelemetry: StreamBoxTelemetry,
     phoneNetworkState: PhoneNetworkState,
+    tailscaleNanoReachable: Boolean?,
     onSurfaceReady: (SurfaceView?) -> Unit,
     onPermissionRequest: () -> Unit,
     onEndpointChange: (String) -> Unit,
@@ -566,6 +534,7 @@ private fun PortraitStudio(
             streamState = streamState,
             streamBoxTelemetry = streamBoxTelemetry,
             phoneNetworkState = phoneNetworkState,
+            tailscaleNanoReachable = tailscaleNanoReachable,
             onSurfaceReady = onSurfaceReady,
             onPermissionRequest = onPermissionRequest,
         )
@@ -603,6 +572,7 @@ private fun PreviewPanel(
     streamState: StreamingService.StreamState,
     streamBoxTelemetry: StreamBoxTelemetry,
     phoneNetworkState: PhoneNetworkState,
+    tailscaleNanoReachable: Boolean?,
     onSurfaceReady: (SurfaceView?) -> Unit,
     onPermissionRequest: () -> Unit,
 ) {
@@ -642,6 +612,7 @@ private fun PreviewPanel(
             modifier = Modifier.align(Alignment.TopStart),
             streamState = streamState,
             network = phoneNetworkState,
+            tailscaleNanoReachable = tailscaleNanoReachable,
         )
 
         ReceiverOverlay(
@@ -893,6 +864,7 @@ private fun SenderOverlay(
     modifier: Modifier,
     streamState: StreamingService.StreamState,
     network: PhoneNetworkState,
+    tailscaleNanoReachable: Boolean?,
 ) {
     val stateLabel = when {
         streamState.isStreaming -> "LIVE"
@@ -901,15 +873,15 @@ private fun SenderOverlay(
         else -> "IDLE"
     }
     val activeBitrate = streamState.bitrateKbps
-    val wifiViaVpn = network.activeTransport == "vpn" && network.activeVpnOverWifi
-    val simViaVpn = network.activeTransport == "vpn" && network.activeVpnOverCellular
-    val wifiRate = when {
-        wifiViaVpn -> "via VPN ${compactRate(activeBitrate)}"
+    val wifiRate = selectedPathOverlayLabel(
+        streamState.transportMode.networkPaths, streamState.wantsStreaming, wifi = true,
+    ) ?: when {
         network.activeNetworkUsesWifi -> compactRate(activeBitrate)
         else -> "standby"
     }
-    val simRate = when {
-        simViaVpn -> "via VPN ${compactRate(activeBitrate)}"
+    val simRate = selectedPathOverlayLabel(
+        streamState.transportMode.networkPaths, streamState.wantsStreaming, wifi = false,
+    ) ?: when {
         network.activeNetworkUsesCellular -> compactRate(activeBitrate)
         else -> "standby"
     }
@@ -937,6 +909,12 @@ private fun SenderOverlay(
         Text(
             "${if (network.cellularAvailable) "●" else "○"} SIM $simRate",
             color = if (network.cellularAvailable) Color(0xFF51E1A6) else Color.LightGray,
+            fontSize = 8.sp,
+            lineHeight = 9.sp,
+        )
+        Text(
+            "${if (tailscaleNanoReachable == true) "●" else "○"} TS Nano",
+            color = if (tailscaleNanoReachable == true) Color(0xFF51E1A6) else Color.LightGray,
             fontSize = 8.sp,
             lineHeight = 9.sp,
         )
