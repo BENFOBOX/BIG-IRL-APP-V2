@@ -873,18 +873,20 @@ private fun SenderOverlay(
         else -> "IDLE"
     }
     val activeBitrate = streamState.bitrateKbps
-    val wifiRate = selectedPathOverlayLabel(
-        streamState.transportMode.networkPaths, streamState.wantsStreaming, wifi = true,
-    ) ?: when {
-        network.activeNetworkUsesWifi -> compactRate(activeBitrate)
-        else -> "standby"
-    }
-    val simRate = selectedPathOverlayLabel(
-        streamState.transportMode.networkPaths, streamState.wantsStreaming, wifi = false,
-    ) ?: when {
-        network.activeNetworkUsesCellular -> compactRate(activeBitrate)
-        else -> "standby"
-    }
+    val wifiRate = idlePathOverlayLabel(streamState.wantsStreaming, network.wifiAvailable)
+        ?: selectedPathOverlayLabel(
+            streamState.transportMode.networkPaths, streamState.wantsStreaming, wifi = true,
+        ) ?: when {
+            network.activeNetworkUsesWifi -> compactRate(activeBitrate)
+            else -> "standby"
+        }
+    val simRate = idlePathOverlayLabel(streamState.wantsStreaming, network.cellularAvailable)
+        ?: selectedPathOverlayLabel(
+            streamState.transportMode.networkPaths, streamState.wantsStreaming, wifi = false,
+        ) ?: when {
+            network.activeNetworkUsesCellular -> compactRate(activeBitrate)
+            else -> "standby"
+        }
 
     Column(
         modifier = modifier

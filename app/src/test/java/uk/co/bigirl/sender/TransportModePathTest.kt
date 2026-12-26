@@ -8,6 +8,13 @@ import org.junit.Test
 class TransportModePathTest {
 
     @Test
+    fun idlePathsShowReadinessWithoutShowingZeroTraffic() {
+        assertEquals("standby", idlePathOverlayLabel(false, true))
+        assertEquals("unavailable", idlePathOverlayLabel(false, false))
+        assertEquals(null, idlePathOverlayLabel(true, true))
+    }
+
+    @Test
     fun selectedPathLabelsDoNotConfuseSelectionWithDefaultRouteOrConnection() {
         assertEquals("selected", selectedPathOverlayLabel(NetworkPathSelection.WIFI_AND_SIM, true, true))
         assertEquals("selected", selectedPathOverlayLabel(NetworkPathSelection.WIFI_AND_SIM, true, false))

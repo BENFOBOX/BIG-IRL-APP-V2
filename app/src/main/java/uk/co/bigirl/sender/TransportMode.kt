@@ -22,6 +22,9 @@ internal fun selectedPathOverlayLabel(
     return if (selected) "selected" else "not selected"
 }
 
+internal fun idlePathOverlayLabel(wantsStreaming: Boolean, available: Boolean): String? =
+    if (wantsStreaming) null else if (available) "standby" else "unavailable"
+
 internal fun shouldUseActiveDefaultNetwork(
     selectedNetworkHandles: Pair<Long?, Long?>,
     activeNetworkHandle: Long?,
