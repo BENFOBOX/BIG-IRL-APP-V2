@@ -15,7 +15,14 @@ internal data class RistSenderStats(
     val bitrateBps: Long,
     val retryBitrateBps: Long,
     val sampledAtMs: Long,
+    val pathMask: Int = 0,
 )
+
+data class RistPathRate(val bitrateKbps: Long, val sampledAtMs: Long)
+
+internal fun freshRistPathRate(rate: RistPathRate?, nowMs: Long): Long? =
+    rate?.takeIf { nowMs >= it.sampledAtMs && nowMs - it.sampledAtMs <= 3_000 }
+        ?.bitrateKbps
 
 internal fun sendRistPayloads(data: ByteArray, send: (ByteArray) -> Unit) {
     require(data.isNotEmpty() && data.size % TS_PACKET_SIZE == 0) {
@@ -67,6 +74,7 @@ internal class RistSender(
     fun onStatsNative(
         peerId: Int,
         rttMs: Int,
+        pathMask: Int,
         sentPackets: Long,
         retransmittedPackets: Long,
         bitrateBps: Long,
@@ -75,7 +83,7 @@ internal class RistSender(
         if (closed) return
         val stats = RistSenderStats(
             peerId, rttMs, sentPackets, retransmittedPackets, bitrateBps,
-            retryBitrateBps, SystemClock.elapsedRealtime(),
+            retryBitrateBps, SystemClock.elapsedRealtime(), pathMask,
         )
         mainHandler.post { if (!closed) onStats(stats) }
     }

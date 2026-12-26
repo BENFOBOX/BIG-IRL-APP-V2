@@ -133,6 +133,8 @@ class StreamingService : Service(), ConnectChecker {
         val bondedLinksConnected: Int = 0,
         val ristLinksConnected: Int = 0,
         val ristPathMask: Int = 0,
+        internal val ristWifiRate: RistPathRate? = null,
+        internal val ristSimRate: RistPathRate? = null,
         val srtlaLinksConnected: Int = 0,
         val srtlaLinksTotal: Int = 0,
         val torchEnabled: Boolean = false,
@@ -270,7 +272,18 @@ class StreamingService : Service(), ConnectChecker {
                 activeNetworkIsVpnOverCellular = ::activeNetworkIsVpnOverCellular,
                 pathSelection = checkNotNull(mode.networkPaths),
                 onLinkMaskChanged = ::updateRistLinkMask,
-                onStats = { testController.onRistStats(it) },
+                onStats = { stats ->
+                    if (state.wantsStreaming && state.transportMode.isRist) {
+                        val rate = RistPathRate(stats.bitrateBps.coerceAtLeast(0) / 1000, stats.sampledAtMs)
+                        state = when (stats.pathMask) {
+                            1 -> state.copy(ristWifiRate = rate)
+                            2 -> state.copy(ristSimRate = rate)
+                            else -> state
+                        }
+                        publishState()
+                    }
+                    testController.onRistStats(stats)
+                },
             )
             TransportMode.SRTLA_WIFI, TransportMode.SRTLA_SIM, TransportMode.SRTLA ->
                 GenericStream(applicationContext, this)
@@ -395,6 +408,8 @@ class StreamingService : Service(), ConnectChecker {
             bondedLinksConnected = 0,
             ristLinksConnected = 0,
             ristPathMask = 0,
+            ristWifiRate = null,
+            ristSimRate = null,
             srtlaLinksConnected = 0,
             srtlaLinksTotal = 0,
         )
@@ -725,6 +740,8 @@ class StreamingService : Service(), ConnectChecker {
             bondedLinksConnected = 0,
             ristLinksConnected = 0,
             ristPathMask = 0,
+            ristWifiRate = null,
+            ristSimRate = null,
             srtlaLinksConnected = 0,
             srtlaLinksTotal = 0,
             torchEnabled = restoreTorch,
@@ -949,6 +966,8 @@ class StreamingService : Service(), ConnectChecker {
             bondedLinksConnected = 0,
             ristLinksConnected = 0,
             ristPathMask = 0,
+            ristWifiRate = null,
+            ristSimRate = null,
             srtlaLinksConnected = 0,
             srtlaLinksTotal = 0,
             requestedBitrateKbps = state.profile.videoBitrate / 1000L,
@@ -1254,6 +1273,8 @@ class StreamingService : Service(), ConnectChecker {
             bondedLinksConnected = 0,
             ristLinksConnected = 0,
             ristPathMask = 0,
+            ristWifiRate = null,
+            ristSimRate = null,
             srtlaLinksConnected = 0,
             srtlaLinksTotal = 0,
         )

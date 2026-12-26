@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
 import android.app.PendingIntent
@@ -866,6 +867,13 @@ private fun SenderOverlay(
     network: PhoneNetworkState,
     tailscaleNanoReachable: Boolean?,
 ) {
+    var rateNowMs by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            rateNowMs = SystemClock.elapsedRealtime()
+            delay(1_000)
+        }
+    }
     val stateLabel = when {
         streamState.isStreaming -> "LIVE"
         streamState.isReconnecting -> "RECONNECTING"
@@ -873,7 +881,14 @@ private fun SenderOverlay(
         else -> "IDLE"
     }
     val activeBitrate = streamState.bitrateKbps
+    val wifiRistRate = if (streamState.wantsStreaming && streamState.transportMode.usesWifiPath &&
+        streamState.transportMode.isRist
+    ) freshRistPathRate(streamState.ristWifiRate, rateNowMs) else null
+    val simRistRate = if (streamState.wantsStreaming && streamState.transportMode.usesCellularPath &&
+        streamState.transportMode.isRist
+    ) freshRistPathRate(streamState.ristSimRate, rateNowMs) else null
     val wifiRate = idlePathOverlayLabel(streamState.wantsStreaming, network.wifiAvailable)
+        ?: wifiRistRate?.let(::compactRate)
         ?: selectedPathOverlayLabel(
             streamState.transportMode.networkPaths, streamState.wantsStreaming, wifi = true,
         ) ?: when {
@@ -881,6 +896,7 @@ private fun SenderOverlay(
             else -> "standby"
         }
     val simRate = idlePathOverlayLabel(streamState.wantsStreaming, network.cellularAvailable)
+        ?: simRistRate?.let(::compactRate)
         ?: selectedPathOverlayLabel(
             streamState.transportMode.networkPaths, streamState.wantsStreaming, wifi = false,
         ) ?: when {

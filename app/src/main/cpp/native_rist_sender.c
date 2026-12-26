@@ -81,9 +81,16 @@ static int sender_stats(void *opaque, const struct rist_stats *stats) {
     }
     if (env != NULL) {
       const struct rist_stats_sender_peer *peer = &stats->stats.sender_peer;
+      int path_mask = 0;
+      for (int i = 0; i < sender->peer_count; ++i) {
+        if (sender->peers[i] != NULL && rist_peer_get_id(sender->peers[i]) == peer->peer_id) {
+          path_mask = sender->peer_network_mask[i];
+          break;
+        }
+      }
       (*env)->CallVoidMethod(
           env, sender->callback, sender->stats_callback_method,
-          (jint)peer->peer_id, (jint)peer->rtt,
+          (jint)peer->peer_id, (jint)peer->rtt, (jint)path_mask,
           (jlong)peer->sent, (jlong)peer->retransmitted,
           (jlong)peer->bandwidth, (jlong)peer->retry_bandwidth);
       if ((*env)->ExceptionCheck(env)) {
@@ -264,7 +271,7 @@ Java_uk_co_bigirl_sender_RistNative_createNative(
   sender->callback_method = (*env)->GetMethodID(
       env, callback_class, "onLinkMaskNative", "(I)V");
   sender->stats_callback_method = (*env)->GetMethodID(
-      env, callback_class, "onStatsNative", "(IIJJJJ)V");
+      env, callback_class, "onStatsNative", "(IIIJJJJ)V");
   (*env)->DeleteLocalRef(env, callback_class);
   if (sender->callback_method == NULL || sender->stats_callback_method == NULL) {
     set_create_error("Could not find RIST callback method");
