@@ -71,7 +71,7 @@ val verifyDebugTsnet by tasks.registering {
 
 android {
     namespace = "uk.co.bigirl.sender"
-    compileSdk = 35
+    compileSdk = if (enableDebugTailnet) 37 else 35
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
