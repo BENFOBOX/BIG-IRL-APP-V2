@@ -28,13 +28,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-private const val CONTROLLER_URL = "https://100.68.249.56:8091"
+private const val TAILSCALE_CONTROLLER_URL = "https://100.68.249.56:8091"
+private const val HOME_LAN_CONTROLLER_URL = "https://192.168.1.27:8091"
 private const val CERTIFICATE_SHA256 =
     "8d359c8514e1a2eb2a5a437873def4101666033c696aa87463a50329e0561ee3"
 private const val MAX_SESSION_MS = 15 * 60 * 1000L
 private const val MAX_OFFLINE_MS = 15 * 1000L
 
-private fun request(path: String, token: String, body: JSONObject? = null): JSONObject {
+private fun request(
+    controllerUrl: String,
+    path: String,
+    token: String,
+    body: JSONObject? = null,
+): JSONObject {
     val trust = object : X509TrustManager {
         override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
         override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {
@@ -53,7 +59,7 @@ private fun request(path: String, token: String, body: JSONObject? = null): JSON
     val ssl = SSLContext.getInstance("TLS").apply {
         init(null, arrayOf(trust), null)
     }
-    val connection = (URL(CONTROLLER_URL + path).openConnection() as HttpsURLConnection).apply {
+    val connection = (URL(controllerUrl + path).openConnection() as HttpsURLConnection).apply {
         sslSocketFactory = ssl.socketFactory
         // The Nano's exact self-signed certificate is verified above.
         hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
@@ -100,13 +106,14 @@ internal class RemoteTestController(private val service: StreamingService) {
         service.addListener(listener)
     }
 
-    fun enable(token: String) {
+    fun enable(token: String, homeLan: Boolean = false) {
         if (enabled || token.length < 24) return
         enabled = true
         status = "Waiting for Nano"
         service.refreshTestControlNotification()
         val currentGeneration = ++generation
-        job = scope.launch { runSession(token, currentGeneration) }
+        val controllerUrl = if (homeLan) HOME_LAN_CONTROLLER_URL else TAILSCALE_CONTROLLER_URL
+        job = scope.launch { runSession(token, controllerUrl, currentGeneration) }
     }
 
     fun disable() {
@@ -145,7 +152,7 @@ internal class RemoteTestController(private val service: StreamingService) {
         }
     }
 
-    private suspend fun runSession(token: String, currentGeneration: Long) {
+    private suspend fun runSession(token: String, controllerUrl: String, currentGeneration: Long) {
         val sessionEnd = SystemClock.elapsedRealtime() + MAX_SESSION_MS
         var lastContact = SystemClock.elapsedRealtime()
         var testEnd = 0L
@@ -212,8 +219,8 @@ internal class RemoteTestController(private val service: StreamingService) {
                     } else "")
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        request("/v1/status", token, report)
-                        request("/v1/next", token).optJSONObject("command")
+                        request(controllerUrl, "/v1/status", token, report)
+                        request(controllerUrl, "/v1/next", token).optJSONObject("command")
                     }
                 }
                 if (result.isSuccess) {
@@ -348,11 +355,15 @@ internal fun TestControlPanel(service: StreamingService?) {
                 singleLine = true,
             )
         }
-        Button(
-            enabled = controller != null && (controller.enabled || token.length >= 24),
-            onClick = {
-                if (controller?.enabled == true) controller.disable() else controller?.enable(token)
-            },
-        ) { Text(if (controller?.enabled == true) "Disable remote tests" else "Enable remote tests (15 min)") }
+        if (controller?.enabled == true) {
+            Button(onClick = { controller.disable() }) { Text("Disable remote tests") }
+        } else {
+            Button(enabled = controller != null && token.length >= 24, onClick = {
+                controller?.enable(token)
+            }) { Text("Enable remote tests over Tailscale (15 min)") }
+            Button(enabled = controller != null && token.length >= 24, onClick = {
+                controller?.enable(token, homeLan = true)
+            }) { Text("Enable home Wi-Fi diagnostic (15 min)") }
+        }
     }
 }
