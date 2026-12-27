@@ -884,8 +884,9 @@ private fun SenderOverlay(
     val pathSelection = mode.networkPaths
     val wifiSelected = pathSelection?.usesWifi ?: network.activeNetworkUsesWifi
     val simSelected = pathSelection?.usesCellular ?: network.activeNetworkUsesCellular
-    val wifiRate = freshPathTxRate(streamState.wifiTxRate, rateNowMs)
-    val simRate = freshPathTxRate(streamState.simTxRate, rateNowMs)
+    val currentTimeMs = SystemClock.elapsedRealtime()
+    val wifiRate = displayedPathTxRate(streamState.wifiTxRate, rateNowMs, currentTimeMs)
+    val simRate = displayedPathTxRate(streamState.simTxRate, rateNowMs, currentTimeMs)
     val wifiConnected = when {
         mode.isSrtla -> wifiRate != null
         mode.isRist -> streamState.ristPathMask and 1 != 0

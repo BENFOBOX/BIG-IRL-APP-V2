@@ -1,5 +1,8 @@
 package uk.co.bigirl.sender
 
+internal fun displayedPathTxRate(rate: PathTxRate?, lastTickMs: Long, nowMs: Long): Long? =
+    freshPathTxRate(rate, maxOf(lastTickMs, nowMs))
+
 internal fun pathRateOverlayLabel(
     wantsStreaming: Boolean,
     isStreaming: Boolean,

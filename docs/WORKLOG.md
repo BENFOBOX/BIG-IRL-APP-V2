@@ -2,6 +2,12 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-27 — Avoid blinking path-rate readings
+
+- Fixed a display-clock mismatch that made newly sampled Wi-Fi/SIM rates look like future samples until the next UI tick, causing the rate to blink between a number and a status. Rates still expire after three seconds when updates stop.
+- Added a regression test covering a sample arriving after the last UI tick and a genuinely stale sample. Android CI validation is pending.
+- Host-side actions: two bounded SRTLA tests before this change delivered 1080p video but registered only one of two links. Nano RX telemetry briefly reported disconnected while the sender still reported streaming; its file-growth-based measurement needs further investigation. Temporary test receiver and bridge were stopped.
+
 ### 2026-12-27 — Report measured live TX and RX rates
 
 - Changed the sender overlay to show the encoder's live transmit rate and measured per-path Wi-Fi/SIM rates for SRTLA and RIST. Single SRT reports its measured sender rate only on the selected route. Bonded SRT's per-path rate stays marked unavailable because its current native sender exposes only an aggregate link count; unknown path state is shown as `?` instead of falsely claiming that path is down.
