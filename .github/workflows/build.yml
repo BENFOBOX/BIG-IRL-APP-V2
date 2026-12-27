@@ -11,6 +11,7 @@ on:
         options:
           - app
           - receiver
+          - sender
         default: app
 
 permissions:
@@ -18,7 +19,7 @@ permissions:
 
 jobs:
   build:
-    if: github.event_name != 'workflow_dispatch' || inputs.target != 'receiver'
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'app'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
 
@@ -121,4 +122,41 @@ jobs:
           path: |
             srtla-receiver-arm64.tar.gz
             srtla-receiver-arm64.tar.gz.sha256
+          if-no-files-found: error
+
+  experimental-sender:
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'sender'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - name: Check out pinned sender source
+        uses: actions/checkout@v4
+        with:
+          repository: irlserver/srtla_send
+          ref: 8677bb49f6af925cb14a3059af5af9f7dc0eb664
+          persist-credentials: false
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+      - name: Install musl compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+      - name: Build static ARM64 sender
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: cargo build --locked --release --no-default-features --target aarch64-unknown-linux-musl
+      - name: Verify and package sender
+        run: |
+          cp target/aarch64-unknown-linux-musl/release/srtla_send .
+          ./srtla_send --version
+          sha256sum srtla_send > srtla_send.sha256
+      - name: Upload experimental sender
+        uses: actions/upload-artifact@v4
+        with:
+          name: srtla-sender-arm64-experiment
+          path: |
+            srtla_send
+            srtla_send.sha256
           if-no-files-found: error
