@@ -2,6 +2,13 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-27 — Compare public IPv6 RIST and SRTLA on SIM
+
+- On the installed app, a 30-second RIST SIM-only test used explicit Android network binding to the Nano public IPv6 RIST listener. The sender reported one SIM link, 24–33 ms RTT in sampled statuses, and zero retries in those samples; receiver cumulative statistics reported 12,080 packets and zero lost. The Nano recorded 1,681 H.264 frames at 1920x1080 over 28.28 seconds. ffprobe reported one decoding error, so this is not evidence of flawless video.
+- SRTLA SIM-only on the same public IPv6 host but UDP 10012 stayed at 0/1 links. A packet-count capture on the Nano's Ethernet interface counted one inbound datagram during the SIM test, versus 7,869 during a separate Wi-Fi-only baseline; the single datagram's source was not identified. The temporary receiver logged no new SIM registration. This narrows the failure but does not distinguish sender binding/routing, carrier path, router firewall, or lost return traffic.
+- BELABOX's public SRTLA README describes Linux source routing and warns its open-source receiver is unsupported; Android network binding needs independent validation. No APK or transport configuration changed.
+- Host-side actions: bounded controller, receiver, bridge and packet-count capture were stopped; temporary UDP 10012/10013 listeners are closed, and RIST and telemetry services remain active.
+
 ### 2026-12-27 — Prepare grouped RX and link-testing improvements
 
 - Changed the repository's telemetry installer to calculate recording-growth rate over a minimum two-second window, so closely spaced status requests no longer reset the sample and produce a false zero. This remains a recording-rate estimate, not direct network receive throughput.
