@@ -3,7 +3,7 @@ package uk.co.bigirl.sender
 import androidx.compose.runtime.Composable
 
 @Composable
-internal fun TestControlPanel(service: StreamingService?) = Unit
+internal fun TestControlPanel(service: StreamingService?, streamState: StreamingService.StreamState) = Unit
 
 internal class RemoteTestController(service: StreamingService) {
     val enabled: Boolean = false

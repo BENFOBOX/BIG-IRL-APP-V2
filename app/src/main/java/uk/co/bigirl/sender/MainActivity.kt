@@ -669,7 +669,7 @@ private fun ControlPanel(
         modifier = panelModifier,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        TestControlPanel(service)
+        TestControlPanel(service, streamState)
 
         OutlinedButton(
             modifier = Modifier.fillMaxWidth(),
@@ -941,6 +941,14 @@ private fun SenderOverlay(
             .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
+        if (streamState.benchmarkVideo) {
+            Text(
+                "TEST VIDEO - MIC MUTED",
+                color = Color.Yellow,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+            )
+        }
         Text(
             "$stateLabel  TX $txRateLabel",
             color = Color.White,

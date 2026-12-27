@@ -6,6 +6,9 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
 import android.os.Binder
 import android.os.Build
 import android.os.Handler
@@ -21,6 +24,8 @@ import android.view.SurfaceView
 import androidx.core.app.NotificationCompat
 import com.pedro.common.ConnectChecker
 import com.pedro.encoder.input.sources.video.Camera2Source
+import com.pedro.encoder.input.sources.video.VideoFileSource
+import com.pedro.encoder.input.sources.audio.MicrophoneSource
 import com.pedro.encoder.utils.gl.AspectRatioMode
 import com.pedro.library.base.StreamBase
 import com.pedro.library.generic.GenericStream
@@ -137,6 +142,7 @@ class StreamingService : Service(), ConnectChecker {
         val srtlaLinksConnected: Int = 0,
         val srtlaLinksTotal: Int = 0,
         val torchEnabled: Boolean = false,
+        val benchmarkVideo: Boolean = false,
     )
 
     inner class LocalBinder : Binder() {
@@ -171,6 +177,7 @@ class StreamingService : Service(), ConnectChecker {
     private var state = StreamState()
     private var wakeLock: PowerManager.WakeLock? = null
     private var activeSurface: SurfaceView? = null
+    private var benchmarkVideoUri: Uri? = null
     private var retryIndex = 0
     private var retryRunnable: Runnable? = null
     private var userStopping = false
@@ -295,6 +302,12 @@ class StreamingService : Service(), ConnectChecker {
                 ::updateBondedLinkCount,
             )
         }.apply {
+            benchmarkVideoUri?.let { uri ->
+                changeVideoSource(VideoFileSource(applicationContext, uri, loopMode = true))
+                checkNotNull(audioSource as? MicrophoneSource) {
+                    "Test video requires a mutable microphone source"
+                }.mute()
+            }
             getGlInterface().autoHandleOrientation = true
             getGlInterface().setAspectRatioMode(
                 AspectRatioMode.Adjust,
@@ -584,7 +597,7 @@ class StreamingService : Service(), ConnectChecker {
 
             if (!state.wantsStreaming) {
                 updateMessage(
-                    "Camera ready | ${state.profile.label}",
+                    "${if (state.benchmarkVideo) "Test video" else "Camera"} ready | ${state.profile.label}",
                 )
             } else {
                 publishState()
@@ -633,6 +646,78 @@ class StreamingService : Service(), ConnectChecker {
             updateMessage("Test preparation failed: ${error.message ?: error.javaClass.simpleName}")
             false
         }
+    }
+
+    internal fun selectBenchmarkVideo(uri: Uri?): Boolean {
+        if (state.wantsStreaming) {
+            updateMessage("Stop streaming before changing the video source")
+            return false
+        }
+        if (uri == benchmarkVideoUri) return true
+        if (uri != null) {
+            val readable = runCatching {
+                val extractor = MediaExtractor()
+                try {
+                    extractor.setDataSource(this, uri, null)
+                    (0 until extractor.trackCount).any {
+                        extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)
+                            ?.startsWith("video/") == true
+                    }
+                } finally {
+                    extractor.release()
+                }
+            }.getOrDefault(false)
+            if (!readable) {
+                updateMessage("Cannot read a video track from that file")
+                return false
+            }
+            if (runCatching {
+                    contentResolver.takePersistableUriPermission(
+                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }.isFailure
+            ) {
+                updateMessage("Cannot retain permission to read that video")
+                return false
+            }
+        }
+
+        val previous = benchmarkVideoUri
+        benchmarkVideoUri = uri
+        state = state.copy(benchmarkVideo = uri != null, torchEnabled = false)
+        val changed = runCatching {
+            rebuildForProfile(state.profile)
+            val surface = activeSurface
+            if (surface != null && surface.holder.surface.isValid) {
+                check(prepareAndAttachPreview(surface, state.profile)) { "Video preview failed" }
+            } else {
+                publishState()
+            }
+        }.onFailure { error ->
+            Log.e(TAG, "Video source change failed", error)
+            benchmarkVideoUri = previous
+            state = state.copy(benchmarkVideo = previous != null)
+            runCatching {
+                rebuildForProfile(state.profile)
+                activeSurface?.takeIf { it.holder.surface.isValid }?.let {
+                    prepareAndAttachPreview(it, state.profile)
+                }
+            }
+            updateMessage("Video source change failed")
+        }.isSuccess
+
+        val release = if (changed) previous else uri
+        if (release != null && release != benchmarkVideoUri) {
+            runCatching {
+                contentResolver.releasePersistableUriPermission(
+                    release, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+        }
+        if (changed) {
+            StreamDiagnostics.append(this, "video source selected | ${if (uri == null) "camera" else "test video"}")
+        }
+        return changed
     }
 
     fun selectProfile(
@@ -1089,7 +1174,18 @@ class StreamingService : Service(), ConnectChecker {
     }
 
     private fun startOutputStream(endpoint: String) {
-        stream.startStream(endpoint)
+        val resetPreview = state.benchmarkVideo && stream.isOnPreview
+        val preview = activeSurface?.takeIf {
+            resetPreview && it.holder.surface.isValid
+        }
+        if (resetPreview) stream.stopPreview()
+        try {
+            stream.startStream(endpoint)
+        } finally {
+            if (preview != null && preview.holder.surface.isValid && !stream.isOnPreview) {
+                stream.startPreview(preview)
+            }
+        }
         if (state.requestedBitrateKbps != state.profile.videoBitrate / 1000L) {
             runCatching {
                 applyVideoBitrateWhenRunning(stream.isStreaming, state.requestedBitrateKbps) {
@@ -1575,6 +1671,13 @@ class StreamingService : Service(), ConnectChecker {
 
         runCatching {
             stream.release()
+        }
+        benchmarkVideoUri?.let { uri ->
+            runCatching {
+                contentResolver.releasePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
         }
         releaseCellularHold()
         releaseWifiHold()

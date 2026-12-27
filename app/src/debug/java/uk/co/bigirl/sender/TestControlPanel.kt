@@ -1,6 +1,8 @@
 package uk.co.bigirl.sender
 
 import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
@@ -194,6 +196,7 @@ internal class RemoteTestController(private val service: StreamingService) {
                     .put("status", status)
                     .put("mode", state.transportMode.name)
                     .put("profile", state.profile.name)
+                    .put("video_source", if (state.benchmarkVideo) "test_video" else "camera")
                     .put("prepared", state.isPrepared)
                     .put("streaming", state.isStreaming)
                     .put("wants_streaming", state.wantsStreaming)
@@ -332,10 +335,22 @@ internal class RemoteTestController(private val service: StreamingService) {
 }
 
 @Composable
-internal fun TestControlPanel(service: StreamingService?) {
+internal fun TestControlPanel(service: StreamingService?, streamState: StreamingService.StreamState) {
     var token by remember { mutableStateOf("") }
     val controller = service?.testController
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) service?.selectBenchmarkVideo(uri)
+    }
     Column {
+        Text(if (streamState.benchmarkVideo) "Source: TEST VIDEO (microphone muted)" else "Source: camera")
+        Button(enabled = service != null && !streamState.wantsStreaming, onClick = {
+            videoPicker.launch(arrayOf("video/*"))
+        }) { Text("Choose test video") }
+        if (streamState.benchmarkVideo) {
+            Button(enabled = service != null && !streamState.wantsStreaming, onClick = {
+                service?.selectBenchmarkVideo(null)
+            }) { Text("Return to camera") }
+        }
         Text("Debug test control: ${controller?.status ?: "Service unavailable"}")
         if (controller?.enabled != true) {
             OutlinedTextField(

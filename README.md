@@ -26,6 +26,12 @@ Binary MPEG-TS data may appear in the terminal after connection. For a cleaner l
 
 Push the project to GitHub, open **Actions**, run **Build BIG IRL APP V2**, then download the `BIG-IRL-APP-V2-debug-apk` artifact.
 
+## Debug video-source tests
+
+Download a video to the phone, then use **Choose test video** in the debug controls while idle. The app loops that video instead of the camera and mutes microphone audio; **Return to camera** restores the normal source. The selected source is cleared when the streaming service stops. The video restarts when a connection starts or reconnects, so recordings must be aligned by their content before comparing them. The file's own audio is not streamed.
+
+A small CC0 pipeline check is [SampleFiles 1080p60 test video](https://samplefiles.com/video/mp4/sample-1080p-5s-60fps/), a five-second synthetic pattern. Its short loop is not representative of a real IRL scene; use a longer, appropriately licensed movement-rich clip for quality comparisons. Keep bitrate, profile, source and test conditions consistent, and measure receiver output separately. This mode does not itself simulate network faults or calculate VMAF.
+
 ## V2 resilience update
 
 - Saved SRT endpoint with the correct `/live` stream ID.

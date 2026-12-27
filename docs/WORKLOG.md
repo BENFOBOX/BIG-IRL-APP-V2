@@ -2,6 +2,19 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-27 — Prepare debug video-source tests
+
+- Added a debug-only file picker to select a looping video instead of the camera, with a visible warning, muted microphone audio, a return-to-camera control, and source identification in paired-test status. Source changes are rejected while streaming; stream starts and reconnects restart the clip. This is a test input, not an automated network-impairment, visual-quality or VMAF system.
+- Verified the recommended SampleFiles CC0 sample using its published SHA-256 and ffprobe: H.264, 1920x1080, 60 fps, five seconds. It is a synthetic pipeline check rather than representative IRL footage.
+- Host-side actions: checked that no Android device was attached and downloaded the sample to session storage for format verification. No receiver or firewall configuration changed. Phone playback, source switching, and end-to-end video tests still require device verification.
+
+### 2026-12-27 — 8 Mbps transport comparison in progress
+
+- Ran bounded 60-second phone tests at 1080p60 with an 8 Mbps video target. RIST Wi-Fi-only and SIM-only each reached 1/1 links; multipath reached 2/2 with nonzero sampled traffic on both paths. Actual sampled sender rates varied below the target, so the target is not a measured constant rate.
+- The Wi-Fi, SIM and multipath recordings respectively had 3,508, 3,494 and 3,467 timestamped frames over 58.560, 58.259 and 57.729 seconds. Timestamp analysis found 8, 4 and 7 gaps over 1.5 frame intervals, maximum about 33.3 ms in each; the multipath file also had one non-monotonic timestamp. ffprobe reported no decoding errors. Short recordings of potentially different camera content do not establish which transport gives the best visual quality or resilience.
+- Single SRT on the Wi-Fi default route repeatedly reconnected without a usable recording. The receiver logged an INVALID connection request, but the cause is not established. SIM-only single SRT and 8 Mbps multipath SRTLA remain untested; the phone stopped reporting before the latter could be queued. No APK was built.
+- Host-side actions: ran the paired controller and briefly started an experimental SRTLA receiver and IPv6 bridge; all were stopped. Confirmed TCP 8091 and UDP 10012/10013 were no longer listening. Existing receiver and recording services were not changed.
+
 ### 2026-12-27 — SRTLA SIM and dual-link test after router rule
 
 - After the user added the router's IPv6 UDP 10012 rule, a 30-second SRTLA SIM-only test reached 1/1 links and delivered a 1920x1080 recording with 1,488 frames over 25.12 seconds.
