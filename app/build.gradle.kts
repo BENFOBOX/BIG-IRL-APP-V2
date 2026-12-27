@@ -24,6 +24,16 @@ plugins {
 
 val enableDebugTailnet = providers.gradleProperty("enableDebugTailnet")
     .map(String::toBoolean).getOrElse(false)
+val debugSigningValues = listOf(
+    "BIGIRL_DEBUG_KEYSTORE_PATH",
+    "BIGIRL_DEBUG_STORE_PASSWORD",
+    "BIGIRL_DEBUG_KEY_ALIAS",
+    "BIGIRL_DEBUG_KEY_PASSWORD",
+).associateWith { providers.environmentVariable(it).orNull }
+require(debugSigningValues.values.all { it.isNullOrEmpty() } ||
+    debugSigningValues.values.all { !it.isNullOrEmpty() }) {
+    "All BIG IRL debug signing settings must be provided together"
+}
 val debugTsnetAar = layout.buildDirectory.file("debug-dependencies/tsnet-android-0.3.0.aar")
 val verifyDebugTsnet by tasks.registering {
     outputs.file(debugTsnetAar)
@@ -73,6 +83,15 @@ android {
     namespace = "uk.co.bigirl.sender"
     compileSdk = if (enableDebugTailnet) 37 else 35
     ndkVersion = "27.2.12479018"
+
+    if (!debugSigningValues["BIGIRL_DEBUG_KEYSTORE_PATH"].isNullOrEmpty()) {
+        signingConfigs.getByName("debug") {
+            storeFile = file(checkNotNull(debugSigningValues["BIGIRL_DEBUG_KEYSTORE_PATH"]))
+            storePassword = debugSigningValues["BIGIRL_DEBUG_STORE_PASSWORD"]
+            keyAlias = debugSigningValues["BIGIRL_DEBUG_KEY_ALIAS"]
+            keyPassword = debugSigningValues["BIGIRL_DEBUG_KEY_PASSWORD"]
+        }
+    }
 
     defaultConfig {
         applicationId = "uk.co.bigirl.sender"

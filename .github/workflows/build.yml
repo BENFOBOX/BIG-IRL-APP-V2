@@ -57,12 +57,40 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
+      - name: Prepare optional persistent debug signing key
+        env:
+          DEBUG_KEYSTORE: ${{ secrets.BIGIRL_DEBUG_KEYSTORE_BASE64 }}
+          DEBUG_STORE_PASSWORD: ${{ secrets.BIGIRL_DEBUG_STORE_PASSWORD }}
+          DEBUG_KEY_ALIAS: ${{ secrets.BIGIRL_DEBUG_KEY_ALIAS }}
+          DEBUG_KEY_PASSWORD: ${{ secrets.BIGIRL_DEBUG_KEY_PASSWORD }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE$DEBUG_STORE_PASSWORD$DEBUG_KEY_ALIAS$DEBUG_KEY_PASSWORD" ]; then
+            test -n "$DEBUG_KEYSTORE" && test -n "$DEBUG_STORE_PASSWORD" && \
+              test -n "$DEBUG_KEY_ALIAS" && test -n "$DEBUG_KEY_PASSWORD" || {
+                echo "All four BIG IRL debug signing secrets are required." >&2
+                exit 1
+              }
+            printf '%s' "$DEBUG_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/bigirl-debug.keystore"
+            chmod 600 "$RUNNER_TEMP/bigirl-debug.keystore"
+            echo "BIGIRL_DEBUG_KEYSTORE_PATH=$RUNNER_TEMP/bigirl-debug.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Using an ephemeral debug signing key; APKs may require reinstalling."
+          fi
+
       - name: Test and build debug APK
+        env:
+          BIGIRL_DEBUG_STORE_PASSWORD: ${{ secrets.BIGIRL_DEBUG_STORE_PASSWORD }}
+          BIGIRL_DEBUG_KEY_ALIAS: ${{ secrets.BIGIRL_DEBUG_KEY_ALIAS }}
+          BIGIRL_DEBUG_KEY_PASSWORD: ${{ secrets.BIGIRL_DEBUG_KEY_PASSWORD }}
         run: >-
           gradle --no-daemon --max-workers=2 -I android17.init.gradle
           -Pandroid.builtInKotlin=false -Pandroid.newDsl=false
           -Pandroid.sourceset.disallowProvider=false -PenableDebugTailnet=true
           :app:testDebugUnitTest :app:assembleDebug --stacktrace
+
+      - name: Remove temporary debug signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/bigirl-debug.keystore"
 
       - name: Upload reports if build fails
         if: failure()
