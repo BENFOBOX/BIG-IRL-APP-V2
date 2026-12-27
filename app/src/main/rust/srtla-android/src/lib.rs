@@ -226,6 +226,30 @@ pub unsafe extern "C" fn bigirl_srtla_active_links(session: *const SrtlaSession)
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn bigirl_srtla_link_bytes_per_second(
+    session: *const SrtlaSession,
+    uplink_address: *const c_char,
+) -> i64 {
+    let Some(session) = (unsafe { session.as_ref() }) else {
+        return -1;
+    };
+    let Ok(address) = read_string(uplink_address) else {
+        return -1;
+    };
+    let Ok(address) = address.parse::<IpAddr>() else {
+        return -1;
+    };
+    session
+        .stats
+        .get()
+        .links
+        .into_iter()
+        .find(|link| link.ip == address && link.connected && !link.timed_out)
+        .map(|link| i64::from(link.bitrate_bytes_per_sec))
+        .unwrap_or(-1)
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bigirl_srtla_error(
     session: *const SrtlaSession,
     output: *mut c_char,

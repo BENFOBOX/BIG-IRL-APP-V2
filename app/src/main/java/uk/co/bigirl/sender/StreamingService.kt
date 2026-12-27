@@ -132,8 +132,8 @@ class StreamingService : Service(), ConnectChecker {
         val bondedLinksConnected: Int = 0,
         val ristLinksConnected: Int = 0,
         val ristPathMask: Int = 0,
-        internal val ristWifiRate: RistPathRate? = null,
-        internal val ristSimRate: RistPathRate? = null,
+        internal val wifiTxRate: PathTxRate? = null,
+        internal val simTxRate: PathTxRate? = null,
         val srtlaLinksConnected: Int = 0,
         val srtlaLinksTotal: Int = 0,
         val torchEnabled: Boolean = false,
@@ -275,10 +275,10 @@ class StreamingService : Service(), ConnectChecker {
                 onLinkMaskChanged = ::updateRistLinkMask,
                 onStats = { stats ->
                     if (state.wantsStreaming && state.transportMode.isRist) {
-                        val rate = RistPathRate(stats.bitrateBps.coerceAtLeast(0) / 1000, stats.sampledAtMs)
+                        val rate = PathTxRate(stats.bitrateBps.coerceAtLeast(0) / 1000, stats.sampledAtMs)
                         state = when (stats.pathMask) {
-                            1 -> state.copy(ristWifiRate = rate)
-                            2 -> state.copy(ristSimRate = rate)
+                            1 -> state.copy(wifiTxRate = rate)
+                            2 -> state.copy(simTxRate = rate)
                             else -> state
                         }
                         publishState()
@@ -409,8 +409,8 @@ class StreamingService : Service(), ConnectChecker {
             bondedLinksConnected = 0,
             ristLinksConnected = 0,
             ristPathMask = 0,
-            ristWifiRate = null,
-            ristSimRate = null,
+            wifiTxRate = null,
+            simTxRate = null,
             srtlaLinksConnected = 0,
             srtlaLinksTotal = 0,
         )
@@ -761,8 +761,8 @@ class StreamingService : Service(), ConnectChecker {
             bondedLinksConnected = 0,
             ristLinksConnected = 0,
             ristPathMask = 0,
-            ristWifiRate = null,
-            ristSimRate = null,
+            wifiTxRate = null,
+            simTxRate = null,
             srtlaLinksConnected = 0,
             srtlaLinksTotal = 0,
             torchEnabled = restoreTorch,
@@ -990,8 +990,8 @@ class StreamingService : Service(), ConnectChecker {
             bondedLinksConnected = 0,
             ristLinksConnected = 0,
             ristPathMask = 0,
-            ristWifiRate = null,
-            ristSimRate = null,
+            wifiTxRate = null,
+            simTxRate = null,
             srtlaLinksConnected = 0,
             srtlaLinksTotal = 0,
             requestedBitrateKbps = state.profile.videoBitrate / 1000L,
@@ -1157,6 +1157,7 @@ class StreamingService : Service(), ConnectChecker {
                     onConnectionFailed(reason)
                     return
                 }
+                updateSrtlaPathRates(proxy)
                 if (activeLinks > 0) retryIndex = 0
                 when (srtlaStartupAction(
                     activeLinks,
@@ -1194,6 +1195,16 @@ class StreamingService : Service(), ConnectChecker {
         srtlaPoll = null
         srtlaProxy?.close()
         srtlaProxy = null
+        state = state.copy(wifiTxRate = null, simTxRate = null)
+    }
+
+    private fun updateSrtlaPathRates(proxy: SrtlaProxy) {
+        val sampledAtMs = SystemClock.elapsedRealtime()
+        state = state.copy(
+            wifiTxRate = proxy.wifiTxRateKbps()?.let { PathTxRate(it, sampledAtMs) },
+            simTxRate = proxy.cellularTxRateKbps()?.let { PathTxRate(it, sampledAtMs) },
+        )
+        publishState()
     }
 
     private fun scheduleReconnect(
@@ -1305,8 +1316,8 @@ class StreamingService : Service(), ConnectChecker {
             bondedLinksConnected = 0,
             ristLinksConnected = 0,
             ristPathMask = 0,
-            ristWifiRate = null,
-            ristSimRate = null,
+            wifiTxRate = null,
+            simTxRate = null,
             srtlaLinksConnected = 0,
             srtlaLinksTotal = 0,
         )

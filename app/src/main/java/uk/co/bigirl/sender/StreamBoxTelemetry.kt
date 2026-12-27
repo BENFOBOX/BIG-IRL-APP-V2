@@ -12,7 +12,7 @@ import java.net.URL
 data class StreamBoxTelemetry(
     val online: Boolean = false,
     val connected: Boolean = false,
-    val receivedKbps: Long = 0,
+    val receivedKbps: Long? = null,
     val width: Int = 0,
     val height: Int = 0,
     val fps: Double = 0.0,
@@ -108,7 +108,11 @@ private fun parseStreamBoxTelemetry(
     return StreamBoxTelemetry(
         online = true,
         connected = json.optBoolean("connected", false),
-        receivedKbps = json.optLong("received_kbps", 0),
+        receivedKbps = if (json.has("received_kbps") && !json.isNull("received_kbps")) {
+            json.optLong("received_kbps")
+        } else {
+            null
+        },
         width = json.optInt("width", 0),
         height = json.optInt("height", 0),
         fps = json.optDouble("fps", 0.0),

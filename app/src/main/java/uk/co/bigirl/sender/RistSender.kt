@@ -18,9 +18,9 @@ internal data class RistSenderStats(
     val pathMask: Int = 0,
 )
 
-data class RistPathRate(val bitrateKbps: Long, val sampledAtMs: Long)
+data class PathTxRate(val bitrateKbps: Long, val sampledAtMs: Long)
 
-internal fun freshRistPathRate(rate: RistPathRate?, nowMs: Long): Long? =
+internal fun freshPathTxRate(rate: PathTxRate?, nowMs: Long): Long? =
     rate?.takeIf { nowMs >= it.sampledAtMs && nowMs - it.sampledAtMs <= 3_000 }
         ?.bitrateKbps
 

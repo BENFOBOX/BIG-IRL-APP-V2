@@ -203,8 +203,8 @@ internal class RemoteTestController(private val service: StreamingService) {
                     .put("rist_path_mask", state.ristPathMask)
                     .put("srtla_links", state.srtlaLinksConnected)
                     .put("srtla_links_total", state.srtlaLinksTotal)
-                    .put("rist_wifi_kbps", freshRistPathRate(state.ristWifiRate, SystemClock.elapsedRealtime()) ?: -1)
-                    .put("rist_sim_kbps", freshRistPathRate(state.ristSimRate, SystemClock.elapsedRealtime()) ?: -1)
+                    .put("wifi_tx_kbps", freshPathTxRate(state.wifiTxRate, SystemClock.elapsedRealtime()) ?: -1)
+                    .put("sim_tx_kbps", freshPathTxRate(state.simTxRate, SystemClock.elapsedRealtime()) ?: -1)
                     .put("adaptive", adaptive != null)
                     .put("rist_rtt_ms", latestRistStats?.rttMs ?: 0)
                     .put("rist_stats_age_ms", latestRistStats?.let {

@@ -14,6 +14,9 @@ extern SrtlaSession *bigirl_srtla_start(
     uint64_t cellular_network_handle,
     const char *cache_directory);
 extern int32_t bigirl_srtla_active_links(const SrtlaSession *session);
+extern int64_t bigirl_srtla_link_bytes_per_second(
+    const SrtlaSession *session,
+    const char *uplink_address);
 extern size_t bigirl_srtla_error(
     const SrtlaSession *session,
     char *output,
@@ -76,6 +79,22 @@ Java_uk_co_bigirl_sender_SrtlaNative_activeLinksNative(
   (void)env;
   (void)object;
   return bigirl_srtla_active_links((SrtlaSession *)(intptr_t)handle);
+}
+
+JNIEXPORT jlong JNICALL
+Java_uk_co_bigirl_sender_SrtlaNative_linkBytesPerSecondNative(
+    JNIEnv *env,
+    jobject object,
+    jlong handle,
+    jstring uplink_address) {
+  (void)object;
+  if (handle == 0 || uplink_address == NULL) return -1;
+  const char *address = (*env)->GetStringUTFChars(env, uplink_address, NULL);
+  if (address == NULL) return -1;
+  int64_t rate = bigirl_srtla_link_bytes_per_second(
+      (SrtlaSession *)(intptr_t)handle, address);
+  (*env)->ReleaseStringUTFChars(env, uplink_address, address);
+  return (jlong)rate;
 }
 
 JNIEXPORT jstring JNICALL

@@ -2,6 +2,7 @@ package uk.co.bigirl.sender
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -12,6 +13,44 @@ class TransportModePathTest {
         assertEquals("standby", idlePathOverlayLabel(false, true))
         assertEquals("unavailable", idlePathOverlayLabel(false, false))
         assertEquals(null, idlePathOverlayLabel(true, true))
+    }
+
+    @Test
+    fun pathRateShowsMeasuredTrafficAndDistinguishesUnavailableLinks() {
+        assertEquals(
+            "0 Kbps",
+            pathRateOverlayLabel(true, true, true, true, true, 0),
+        )
+        assertEquals(
+            "no link",
+            pathRateOverlayLabel(true, true, true, true, false, null),
+        )
+        assertEquals(
+            "measuring",
+            pathRateOverlayLabel(true, true, true, true, null, null),
+        )
+        assertEquals(
+            "n/a",
+            pathRateOverlayLabel(true, true, true, true, null, null, supportsMeasurement = false),
+        )
+        assertEquals(
+            "not selected",
+            pathRateOverlayLabel(true, true, false, true, null, null),
+        )
+    }
+
+    @Test
+    fun receiverRateDoesNotReportZeroWhileWaitingForMedia() {
+        assertEquals("waiting", receiverRateLabel(true, false, 0))
+        assertEquals("0 Kbps", receiverRateLabel(true, true, 0))
+        assertEquals("n/a", receiverRateLabel(true, true, null))
+        assertEquals("unavailable", receiverRateLabel(false, false, null))
+    }
+
+    @Test
+    fun convertsSrtlaPerPathBytesPerSecondToKilobitsPerSecond() {
+        assertEquals(8L, bytesPerSecondToKbps(1_000) ?: -1L)
+        assertNull(bytesPerSecondToKbps(-1))
     }
 
     @Test

@@ -9,11 +9,11 @@ import org.junit.Test
 class RistPayloadTest {
     @Test
     fun pathRateExpiresInsteadOfShowingStaleTraffic() {
-        val rate = RistPathRate(1234, 10_000)
-        assertEquals(1234L, freshRistPathRate(rate, 13_000) ?: -1L)
-        assertNull(freshRistPathRate(rate, 13_001))
-        assertNull(freshRistPathRate(rate, 9_999))
-        assertNull(freshRistPathRate(null, 10_000))
+        val rate = PathTxRate(1234, 10_000)
+        assertEquals(1234L, freshPathTxRate(rate, 13_000) ?: -1L)
+        assertNull(freshPathTxRate(rate, 13_001))
+        assertNull(freshPathTxRate(rate, 9_999))
+        assertNull(freshPathTxRate(null, 10_000))
     }
 
     @Test

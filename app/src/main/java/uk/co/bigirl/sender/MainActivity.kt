@@ -880,29 +880,58 @@ private fun SenderOverlay(
         streamState.wantsStreaming -> "CONNECTING"
         else -> "IDLE"
     }
-    val activeBitrate = streamState.bitrateKbps
-    val wifiRistRate = if (streamState.wantsStreaming && streamState.transportMode.usesWifiPath &&
-        streamState.transportMode.isRist
-    ) freshRistPathRate(streamState.ristWifiRate, rateNowMs) else null
-    val simRistRate = if (streamState.wantsStreaming && streamState.transportMode.usesCellularPath &&
-        streamState.transportMode.isRist
-    ) freshRistPathRate(streamState.ristSimRate, rateNowMs) else null
-    val wifiRate = idlePathOverlayLabel(streamState.wantsStreaming, network.wifiAvailable)
-        ?: wifiRistRate?.let(::compactRate)
-        ?: selectedPathOverlayLabel(
-            streamState.transportMode.networkPaths, streamState.wantsStreaming, wifi = true,
-        ) ?: when {
-            network.activeNetworkUsesWifi -> compactRate(activeBitrate)
-            else -> "standby"
-        }
-    val simRate = idlePathOverlayLabel(streamState.wantsStreaming, network.cellularAvailable)
-        ?: simRistRate?.let(::compactRate)
-        ?: selectedPathOverlayLabel(
-            streamState.transportMode.networkPaths, streamState.wantsStreaming, wifi = false,
-        ) ?: when {
-            network.activeNetworkUsesCellular -> compactRate(activeBitrate)
-            else -> "standby"
-        }
+    val mode = streamState.transportMode
+    val pathSelection = mode.networkPaths
+    val wifiSelected = pathSelection?.usesWifi ?: network.activeNetworkUsesWifi
+    val simSelected = pathSelection?.usesCellular ?: network.activeNetworkUsesCellular
+    val wifiRate = freshPathTxRate(streamState.wifiTxRate, rateNowMs)
+    val simRate = freshPathTxRate(streamState.simTxRate, rateNowMs)
+    val wifiConnected = when {
+        mode.isSrtla -> wifiRate != null
+        mode.isRist -> streamState.ristPathMask and 1 != 0
+        mode == TransportMode.SINGLE_SRT -> streamState.isStreaming && wifiSelected
+        else -> null
+    }
+    val simConnected = when {
+        mode.isSrtla -> simRate != null
+        mode.isRist -> streamState.ristPathMask and 2 != 0
+        mode == TransportMode.SINGLE_SRT -> streamState.isStreaming && simSelected
+        else -> null
+    }
+    val supportsPathMeasurement = mode.isRist || mode.isSrtla || mode == TransportMode.SINGLE_SRT
+    val wifiRateLabel = pathRateOverlayLabel(
+        streamState.wantsStreaming, streamState.isStreaming, wifiSelected, network.wifiAvailable,
+        wifiConnected, wifiRate,
+        fallbackKbps = streamState.bitrateKbps.takeIf {
+            mode == TransportMode.SINGLE_SRT && streamState.isStreaming && wifiSelected
+        },
+        supportsMeasurement = supportsPathMeasurement,
+    )
+    val simRateLabel = pathRateOverlayLabel(
+        streamState.wantsStreaming, streamState.isStreaming, simSelected, network.cellularAvailable,
+        simConnected, simRate,
+        fallbackKbps = streamState.bitrateKbps.takeIf {
+            mode == TransportMode.SINGLE_SRT && streamState.isStreaming && simSelected
+        },
+        supportsMeasurement = supportsPathMeasurement,
+    )
+    val txRateLabel = streamState.bitrateKbps.takeIf {
+        streamState.isStreaming && it > 0
+    }?.let(::compactRate) ?: if (streamState.wantsStreaming) "measuring" else "n/a"
+    val wifiPathKnown = !streamState.wantsStreaming || wifiConnected != null
+    val simPathKnown = !streamState.wantsStreaming || simConnected != null
+    val wifiPathUp = if (streamState.wantsStreaming) wifiConnected == true else network.wifiAvailable
+    val simPathUp = if (streamState.wantsStreaming) simConnected == true else network.cellularAvailable
+    val wifiPathIcon = when {
+        !wifiPathKnown -> "?"
+        wifiPathUp -> "●"
+        else -> "○"
+    }
+    val simPathIcon = when {
+        !simPathKnown -> "?"
+        simPathUp -> "●"
+        else -> "○"
+    }
 
     Column(
         modifier = modifier
@@ -912,21 +941,21 @@ private fun SenderOverlay(
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         Text(
-            "$stateLabel  TX ${compactRate(streamState.bitrateKbps)}",
+            "$stateLabel  TX $txRateLabel",
             color = Color.White,
             fontWeight = FontWeight.Bold,
             fontSize = 9.sp,
             lineHeight = 10.sp,
         )
         Text(
-            "${if (network.wifiAvailable) "●" else "○"} Wi-Fi $wifiRate",
-            color = if (network.wifiAvailable) Color(0xFF51E1A6) else Color.LightGray,
+            "$wifiPathIcon Wi-Fi $wifiRateLabel",
+            color = if (wifiPathKnown && wifiPathUp) Color(0xFF51E1A6) else Color.LightGray,
             fontSize = 8.sp,
             lineHeight = 9.sp,
         )
         Text(
-            "${if (network.cellularAvailable) "●" else "○"} SIM $simRate",
-            color = if (network.cellularAvailable) Color(0xFF51E1A6) else Color.LightGray,
+            "$simPathIcon SIM $simRateLabel",
+            color = if (simPathKnown && simPathUp) Color(0xFF51E1A6) else Color.LightGray,
             fontSize = 8.sp,
             lineHeight = 9.sp,
         )
@@ -945,10 +974,10 @@ private fun ReceiverOverlay(
     telemetry: StreamBoxTelemetry,
     streamState: StreamingService.StreamState,
 ) {
-    val quality = if (telemetry.width > 0 && telemetry.height > 0) {
+    val quality = if (telemetry.connected && telemetry.width > 0 && telemetry.height > 0) {
         "${telemetry.width}x${telemetry.height} ${"%.1f".format(telemetry.fps)}p"
     } else {
-        "waiting"
+        if (telemetry.online) "waiting for video" else "unavailable"
     }
 
     Column(
@@ -960,7 +989,7 @@ private fun ReceiverOverlay(
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         Text(
-            "RX ${compactRate(telemetry.receivedKbps)}",
+            "RX ${receiverRateLabel(telemetry.online, telemetry.connected, telemetry.receivedKbps)}",
             color = Color.White,
             fontWeight = FontWeight.Bold,
             fontSize = 9.sp,

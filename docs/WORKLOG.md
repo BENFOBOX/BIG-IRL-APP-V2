@@ -2,6 +2,13 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-27 — Report measured live TX and RX rates
+
+- Changed the sender overlay to show the encoder's live transmit rate and measured per-path Wi-Fi/SIM rates for SRTLA and RIST. Single SRT reports its measured sender rate only on the selected route. Bonded SRT's per-path rate stays marked unavailable because its current native sender exposes only an aggregate link count; unknown path state is shown as `?` instead of falsely claiming that path is down.
+- Changed the receiver overlay and diagnostics to distinguish unavailable telemetry, a connected receiver with no video yet, and a measured zero receive rate. Receiver resolution is shown only when the Nano reports a connected stream.
+- Added unit cases for measured/unknown rates, receiver waiting states, rate freshness, and SRTLA bytes/sec conversion. `git diff --check` passes. Local Android tests could not run because this checkout has no Gradle wrapper or installed Gradle; GitHub Actions build and tests are pending.
+- Host-side actions: none. No phone, Nano, receiver, or firewall configuration was changed.
+
 ### 2026-12-20 — Prepare IPv6 views and request Wi-Fi for RIST
 
 - Updated the app's StreamBox Recordings button to open the active manager on TCP `8081`.
