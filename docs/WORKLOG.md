@@ -6,6 +6,7 @@ Append new entries at the top. Record the date, what changed, how it was checked
 
 - Added a debug-only file picker to select a looping video instead of the camera, with a visible warning, muted microphone audio, a return-to-camera control, and source identification in paired-test status. Source changes are rejected while streaming; stream starts and reconnects restart the clip. This is a test input, not an automated network-impairment, visual-quality or VMAF system.
 - Verified the recommended SampleFiles CC0 sample using its published SHA-256 and ffprobe: H.264, 1920x1080, 60 fps, five seconds. It is a synthetic pipeline check rather than representative IRL footage.
+- GitHub Actions run `52118610281` passed the Android unit tests and built the debug APK from commit `eaf567d`. The build used an ephemeral signing key, so an in-place update may be rejected.
 - Host-side actions: checked that no Android device was attached and downloaded the sample to session storage for format verification. No receiver or firewall configuration changed. Phone playback, source switching, and end-to-end video tests still require device verification.
 
 ### 2026-12-27 — 8 Mbps transport comparison in progress
