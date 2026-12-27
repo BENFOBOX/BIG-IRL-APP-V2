@@ -1,11 +1,11 @@
 package uk.co.bigirl.sender
 
-import android.net.Uri
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URI
 import java.net.URLDecoder
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
 internal fun selectSrtlaUplinkAddress(addresses: List<InetAddress>, receiverHost: String): String? =
@@ -25,13 +25,17 @@ internal data class SrtlaConfig(
     val port: Int,
     val streamId: String,
 ) {
-    fun localSrtEndpoint(localPort: Int): String =
-        Uri.Builder()
-            .scheme("srt")
-            .authority("127.0.0.1:$localPort")
-            .appendQueryParameter("streamid", streamId)
-            .build()
-            .toString()
+    fun localSrtEndpoint(localPort: Int): String {
+        require(localPort in 1..65535)
+        val encoded = URLEncoder.encode(streamId, StandardCharsets.UTF_8.name())
+            .replace("+", "%20")
+            .replace("%21", "!")
+            .replace("%27", "'")
+            .replace("%28", "(")
+            .replace("%29", ")")
+            .replace("%7E", "~")
+        return "srt://127.0.0.1:$localPort?streamid=$encoded"
+    }
 
     companion object {
         fun parseEndpoint(endpoint: String): SrtlaConfig? =
