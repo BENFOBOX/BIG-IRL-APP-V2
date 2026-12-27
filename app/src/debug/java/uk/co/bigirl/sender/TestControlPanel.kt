@@ -264,14 +264,7 @@ internal class RemoteTestController(private val service: StreamingService) {
                             } else if (ownsStream || service.currentState().wantsStreaming) {
                                 status = "Rejected: a stream is already running"
                             } else {
-                                val transport = when (mode) {
-                                    "rist_private", "rist_public" -> TransportMode.RIST
-                                    "rist_wifi" -> TransportMode.RIST_WIFI
-                                    "rist_multipath" -> TransportMode.RIST_MULTIPATH
-                                    "srtla_multipath" -> TransportMode.SRTLA
-                                    "srt_public" -> TransportMode.SINGLE_SRT
-                                    else -> null
-                                }
+                                val transport = remoteTestTransport(mode)
                                 val profile = when (command.optString("profile")) {
                                     "RELIABLE_720P30" -> StreamProfile.RELIABLE_720P30
                                     "MAXIMUM_1080P60" -> StreamProfile.MAXIMUM_1080P60
@@ -280,19 +273,7 @@ internal class RemoteTestController(private val service: StreamingService) {
                                 val bitrate = command.optInt("bitrate_kbps", 0)
                                 val seconds = command.optInt("duration_seconds", 0)
                                 val adaptiveRequested = command.opt("adaptive") == true
-                                val endpoint = when (mode) {
-                                    "rist_private" -> "rist://100.68.249.56:11000"
-                                    "rist_public" -> TransportMode.RIST.defaultEndpoint
-                                    "rist_wifi" -> TransportMode.RIST_WIFI.defaultEndpoint
-                                    "rist_multipath" -> TransportMode.RIST_MULTIPATH.defaultEndpoint
-                                    "srtla_multipath" -> {
-                                        val host = TransportMode.RIST_MULTIPATH.defaultEndpoint
-                                            .removePrefix("rist://").substringBeforeLast(':')
-                                        "srtla://$host:10012?streamid=live"
-                                    }
-                                    "srt_public" -> TransportMode.SINGLE_SRT.defaultEndpoint
-                                    else -> ""
-                                }
+                                val endpoint = remoteTestEndpoint(mode)
                                 if (transport == null || profile == null ||
                                     bitrate !in 1000..8000 || seconds !in 10..60 ||
                                     (command.has("adaptive") && command.opt("adaptive") !is Boolean) ||

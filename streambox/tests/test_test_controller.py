@@ -58,7 +58,8 @@ class CommandTest(unittest.TestCase):
         self.assertFalse(controller.valid_command(command))
 
     def test_wifi_and_multipath_are_fixed_rate_only(self):
-        for mode in ("rist_wifi", "rist_multipath", "srtla_multipath"):
+        for mode in ("rist_wifi", "rist_multipath", "srtla_wifi", "srtla_sim",
+                     "srtla_multipath"):
             command = self.command()
             command["mode"] = mode
             self.assertTrue(controller.valid_command(command))

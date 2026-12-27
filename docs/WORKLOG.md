@@ -2,10 +2,18 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-27 — Prepare grouped RX and link-testing improvements
+
+- Changed the repository's telemetry installer to calculate recording-growth rate over a minimum two-second window, so closely spaced status requests no longer reset the sample and produce a false zero. This remains a recording-rate estimate, not direct network receive throughput.
+- Added bounded SRTLA Wi-Fi-only and SIM-only commands to the paired test controller and debug app so the next build can isolate the failing path. This adds test capability; it does not itself fix or prove SIM bonding.
+- Added a guarded patch generator to update the Nano's existing API without overwriting its additional recording-session controls. The repository installer is older than the deployed service and must not be used to replace it without reconciliation.
+- Validation: 19 StreamBox unit tests pass; three isolated media/receiver tests were skipped. Seven focused Kotlin/JUnit tests pass, covering the rate display, SRTLA test routing, and SRTLA address/endpoint handling. The full offline Android test task was stopped because it consumed too much Nano memory; the Android changes have not been built into an APK. A rapid-poll live test was inconclusive because the phone stopped reporting partway through.
+- Host-side actions: patched and restarted the idle Nano telemetry service, verified its status and session fields, and retained `/usr/local/bin/bigirl-telemetry-api.py.before-rate-20261227` for rollback. An initial health check ran before the service finished starting and automatically restored the original; a retry with a readiness wait succeeded. Temporary receiver, bridge, and controller were stopped.
+
 ### 2026-12-27 — Avoid blinking path-rate readings
 
 - Fixed a display-clock mismatch that made newly sampled Wi-Fi/SIM rates look like future samples until the next UI tick, causing the rate to blink between a number and a status. Rates still expire after three seconds when updates stop.
-- Added a regression test covering a sample arriving after the last UI tick and a genuinely stale sample. Android CI validation is pending.
+- Added a regression test covering a sample arriving after the last UI tick and a genuinely stale sample. The focused Kotlin/JUnit test passes locally without building an APK. Android CI run `52107202506` was canceled at the user's request to batch fixes; full Android and phone validation remain pending.
 - Host-side actions: two bounded SRTLA tests before this change delivered 1080p video but registered only one of two links. Nano RX telemetry briefly reported disconnected while the sender still reported streaming; its file-growth-based measurement needs further investigation. Temporary test receiver and bridge were stopped.
 
 ### 2026-12-27 — Report measured live TX and RX rates

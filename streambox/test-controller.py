@@ -32,7 +32,7 @@ def valid_command(command):
             or (
                 command.get("mode") in (
                     "rist_private", "rist_public", "rist_wifi", "rist_multipath", "srt_public",
-                    "srtla_multipath",
+                    "srtla_wifi", "srtla_sim", "srtla_multipath",
                 )
                 and type(command.get("adaptive", False)) is bool
                 and (not command.get("adaptive", False)
@@ -111,7 +111,7 @@ def main():
     parser.add_argument("--port", type=int, default=8091)
     parser.add_argument("--mode", choices=(
         "rist_private", "rist_public", "rist_wifi", "rist_multipath", "srt_public",
-        "srtla_multipath",
+        "srtla_wifi", "srtla_sim", "srtla_multipath",
     ))
     parser.add_argument("--profile", choices=("RELIABLE_720P30", "MAXIMUM_1080P60"))
     parser.add_argument("--bitrate-kbps", type=int, default=3500)

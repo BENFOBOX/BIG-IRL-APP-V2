@@ -9,15 +9,32 @@ import subprocess
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+class RecordingRate:
+    def __init__(self, min_interval=2.0):
+        self.min_interval = min_interval
+        self.path = None
+        self.size = 0
+        self.sample_time = 0.0
+        self.kbps = 0
+
+    def sample(self, path, size, now):
+        if not path or path != self.path or size < self.size or now < self.sample_time:
+            self.path = path
+            self.size = size
+            self.sample_time = now
+            self.kbps = 0
+        elif now - self.sample_time >= self.min_interval:
+            self.kbps = int((size - self.size) * 8 / (now - self.sample_time) / 1000)
+            self.size = size
+            self.sample_time = now
+        return self.kbps
+
 RECORDING_DIR = "/home/benfobox/bigirl-recordings"
-last_path = ""
-last_size = 0
-last_time = time.time()
+recording_rate = RecordingRate()
 last_probe_time = 0
 cached_width = 0
 cached_height = 0
 cached_fps = 0.0
-rate_samples = []
 
 def newest_recording():
     files = [os.path.join(RECORDING_DIR, name) for name in os.listdir(RECORDING_DIR) if name.endswith('.ts')]
@@ -49,21 +66,9 @@ def probe(path):
     return cached_width, cached_height, cached_fps
 
 def snapshot():
-    global last_path, last_size, last_time, rate_samples
-    now = time.time()
     path = newest_recording()
     size = os.path.getsize(path) if path and os.path.exists(path) else 0
-    elapsed = max(now - last_time, 0.1)
-    received_kbps = 0
-    if path == last_path and size >= last_size:
-        received_kbps = int(((size - last_size) * 8) / elapsed / 1000)
-    last_path, last_size, last_time = path, size, now
-    if received_kbps > 20:
-        rate_samples.append(received_kbps)
-        rate_samples = rate_samples[-5:]
-    else:
-        rate_samples = []
-    received_kbps = int(sum(rate_samples) / len(rate_samples)) if rate_samples else 0
+    received_kbps = recording_rate.sample(path, size, time.monotonic())
     connected = received_kbps > 20
     width, height, fps = probe(path)
     try:

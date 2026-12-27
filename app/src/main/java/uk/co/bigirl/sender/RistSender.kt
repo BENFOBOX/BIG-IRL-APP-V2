@@ -18,12 +18,6 @@ internal data class RistSenderStats(
     val pathMask: Int = 0,
 )
 
-data class PathTxRate(val bitrateKbps: Long, val sampledAtMs: Long)
-
-internal fun freshPathTxRate(rate: PathTxRate?, nowMs: Long): Long? =
-    rate?.takeIf { nowMs >= it.sampledAtMs && nowMs - it.sampledAtMs <= 3_000 }
-        ?.bitrateKbps
-
 internal fun sendRistPayloads(data: ByteArray, send: (ByteArray) -> Unit) {
     require(data.isNotEmpty() && data.size % TS_PACKET_SIZE == 0) {
         "RIST payload must contain complete MPEG-TS packets"

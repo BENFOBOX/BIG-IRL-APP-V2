@@ -17,13 +17,6 @@ class RistPayloadTest {
     }
 
     @Test
-    fun displayUsesCurrentTimeWhenSampleArrivesAfterLastUiTick() {
-        val rate = PathTxRate(1234, 10_500)
-        assertEquals(1234L, displayedPathTxRate(rate, 10_000, 10_600) ?: -1L)
-        assertNull(displayedPathTxRate(rate, 14_000, 14_000))
-    }
-
-    @Test
     fun splitsLargePayloadOnTransportPacketBoundaries() {
         val input = ByteArray(188 * 13) { it.toByte() }
         val payloads = mutableListOf<ByteArray>()
