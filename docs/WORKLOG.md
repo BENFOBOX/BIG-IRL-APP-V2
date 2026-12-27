@@ -2,6 +2,12 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-27 — SRTLA SIM and dual-link test after router rule
+
+- After the user added the router's IPv6 UDP 10012 rule, a 30-second SRTLA SIM-only test reached 1/1 links and delivered a 1920x1080 recording with 1,488 frames over 25.12 seconds.
+- A 60-second SRTLA Wi-Fi + SIM test reached 2/2 receiver links; both paths reported nonzero traffic in sampled phone status. The receiver logged two registrations in one group. The resulting 1920x1080 recording has 3,274 frames over 54.90 seconds; frame timestamp analysis reports about 59.87 fps, eight gaps and a maximum 49.98 ms gap. This verifies simultaneous link registration and traffic under these conditions, not seamless failover, sustained high-motion quality, or stutter-free operation. Both tests used a 3.5 Mbps video target.
+- Host-side actions: temporary SRTLA receiver, IPv6 bridge and paired controller were stopped; ports 10012 and 10013 were confirmed closed. The router rule remains under the user's control and should be disabled outside testing because the experimental receiver is unauthenticated.
+
 ### 2026-12-27 — Compare public IPv6 RIST and SRTLA on SIM
 
 - On the installed app, a 30-second RIST SIM-only test used explicit Android network binding to the Nano public IPv6 RIST listener. The sender reported one SIM link, 24–33 ms RTT in sampled statuses, and zero retries in those samples; receiver cumulative statistics reported 12,080 packets and zero lost. The Nano recorded 1,681 H.264 frames at 1920x1080 over 28.28 seconds. ffprobe reported one decoding error, so this is not evidence of flawless video.
