@@ -2,6 +2,13 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-27 — Repeat transport checks using the selected test clip
+
+- Confirmed the phone reported `video_source=test_video`, then ran bounded 60-second 1080p60/8 Mbps tests. RIST Wi-Fi-only reported 1/1 and 0 sampled retransmissions, with about 7.6–8.9 Mbps sampled TX and 9–20 ms RTT. RIST SIM-only reported 1/1, but RTT rose from 465 ms to 17.7 seconds and measured SIM TX fell; its receiver recording decoded at about 12.6 fps with a timestamp gap up to 7.96 seconds. Do not treat the SIM result as a viable quality pass.
+- RIST multipath reported 2/2 and traffic on both links, but RTT rose from 34 ms to 13.3 seconds. SRTLA multipath reported 2/2 and nonzero traffic on both links throughout its sampled live window. Single SRT on the current Wi-Fi default route remained connected for 60 seconds; receiver logs then showed RTT estimates above 20 seconds, frequent receiver-dropped packets, and MPEG-TS/PES warnings. Sender connected/bitrate and receiver visual quality disagree; these runs do not establish best-quality transport.
+- Receiver-side frame analysis was inconsistent with a clean 60 fps result: the two identified RIST recordings decoded at about 31.9 and 12.6 fps, with 580 and 353 timestamp gaps over 1.5 frame intervals; one had ffprobe decode errors. The test video loops every five seconds, so the very large SRTLA/ordinary receiver file could not be isolated confidently to this run. Single-SRT SIM-only still requires disabling Wi-Fi because Single SRT follows Android's active default route. A clean per-test recording and a second run per mode are needed before ranking.
+- Host-side actions: stopped the temporary SRTLA receiver and IPv6 bridge and confirmed UDP 10012/10013 were closed. The paired test controller remains available temporarily for the requested SIM-only SRT check. No APK or persistent receiver/firewall configuration changed.
+
 ### 2026-12-27 — Prepare debug video-source tests
 
 - Added a debug-only file picker to select a looping video instead of the camera, with a visible warning, muted microphone audio, a return-to-camera control, and source identification in paired-test status. Source changes are rejected while streaming; stream starts and reconnects restart the clip. This is a test input, not an automated network-impairment, visual-quality or VMAF system.
