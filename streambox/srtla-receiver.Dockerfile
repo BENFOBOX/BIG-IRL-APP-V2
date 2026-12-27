@@ -4,7 +4,9 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     cmake g++ libspdlog-dev make && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
-RUN cmake -S . -B /build -DCMAKE_BUILD_TYPE=Release \
+RUN test "$(grep -cF 'listen_addr.sin_addr.s_addr = INADDR_ANY;' src/main.cpp)" = 1 \
+    && sed -i 's/listen_addr.sin_addr.s_addr = INADDR_ANY;/listen_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);/' src/main.cpp \
+    && cmake -S . -B /build -DCMAKE_BUILD_TYPE=Release \
     && cmake --build /build --target srtla_rec --parallel 2
 
 FROM ubuntu:24.04
