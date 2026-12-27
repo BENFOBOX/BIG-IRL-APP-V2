@@ -92,7 +92,8 @@ static int sender_stats(void *opaque, const struct rist_stats *stats) {
           env, sender->callback, sender->stats_callback_method,
           (jint)peer->peer_id, (jint)peer->rtt, (jint)path_mask,
           (jlong)peer->sent, (jlong)peer->retransmitted,
-          (jlong)peer->bandwidth, (jlong)peer->retry_bandwidth);
+          (jlong)peer->bandwidth, (jlong)peer->retry_bandwidth,
+          (jlong)peer->received, (jint)peer->rtt_muted);
       if ((*env)->ExceptionCheck(env)) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "RIST stats callback failed");
         (*env)->ExceptionClear(env);
@@ -271,7 +272,7 @@ Java_uk_co_bigirl_sender_RistNative_createNative(
   sender->callback_method = (*env)->GetMethodID(
       env, callback_class, "onLinkMaskNative", "(I)V");
   sender->stats_callback_method = (*env)->GetMethodID(
-      env, callback_class, "onStatsNative", "(IIIJJJJ)V");
+      env, callback_class, "onStatsNative", "(IIIJJJJJI)V");
   (*env)->DeleteLocalRef(env, callback_class);
   if (sender->callback_method == NULL || sender->stats_callback_method == NULL) {
     set_create_error("Could not find RIST callback method");

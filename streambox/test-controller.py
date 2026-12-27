@@ -36,12 +36,23 @@ def valid_command(command):
                 )
                 and type(command.get("adaptive", False)) is bool
                 and (not command.get("adaptive", False)
-                     or command.get("mode") in ("rist_private", "rist_public"))
+                     or command.get("mode") in (
+                         "rist_private", "rist_public", "rist_wifi", "rist_multipath",
+                         "srtla_wifi", "srtla_sim", "srtla_multipath",
+                     ))
                 and command.get("profile") in ("RELIABLE_720P30", "MAXIMUM_1080P60")
                 and type(command.get("bitrate_kbps")) is int
                 and 1000 <= command["bitrate_kbps"] <= 8000
                 and type(command.get("duration_seconds")) is int
                 and 10 <= command["duration_seconds"] <= 60
+                and ("rist_rtt_drop_ms" not in command or
+                     (command["mode"] == "rist_multipath"
+                      and type(command["rist_rtt_drop_ms"]) is int
+                      and 200 <= command["rist_rtt_drop_ms"] <= 5000))
+                and ("srtla_latency_ms" not in command or
+                     (command["mode"] in ("srtla_wifi", "srtla_sim", "srtla_multipath")
+                      and type(command["srtla_latency_ms"]) is int
+                      and 120 <= command["srtla_latency_ms"] <= 5000))
             )
         )
         and type(command.get("expires_at")) is int
@@ -117,7 +128,11 @@ def main():
     parser.add_argument("--bitrate-kbps", type=int, default=3500)
     parser.add_argument("--duration-seconds", type=int, default=30)
     parser.add_argument("--adaptive", action="store_true")
+    parser.add_argument("--rist-rtt-drop-ms", type=int)
+    parser.add_argument("--srtla-latency-ms", type=int)
     args = parser.parse_args()
+    if args.action != "queue" and (args.rist_rtt_drop_ms is not None or args.srtla_latency_ms is not None):
+        parser.error("Transport tuning is only valid when queueing a test")
     os.umask(0o077)
     if args.action == "status":
         path = HOME / "status.json"
@@ -144,6 +159,10 @@ def main():
             "adaptive": args.adaptive,
             "expires_at": int(time.time()) + 60,
         }
+        if args.rist_rtt_drop_ms is not None:
+            command["rist_rtt_drop_ms"] = args.rist_rtt_drop_ms
+        if args.srtla_latency_ms is not None:
+            command["srtla_latency_ms"] = args.srtla_latency_ms
         if not valid_command(command):
             parser.error("Invalid test parameters")
         path = HOME / "command.json"

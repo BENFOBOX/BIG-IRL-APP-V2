@@ -17,6 +17,10 @@ extern int32_t bigirl_srtla_active_links(const SrtlaSession *session);
 extern int64_t bigirl_srtla_link_bytes_per_second(
     const SrtlaSession *session,
     const char *uplink_address);
+extern int32_t bigirl_srtla_link_feedback(
+    const SrtlaSession *session,
+    const char *uplink_address,
+    int64_t *output);
 extern size_t bigirl_srtla_error(
     const SrtlaSession *session,
     char *output,
@@ -95,6 +99,29 @@ Java_uk_co_bigirl_sender_SrtlaNative_linkBytesPerSecondNative(
       (SrtlaSession *)(intptr_t)handle, address);
   (*env)->ReleaseStringUTFChars(env, uplink_address, address);
   return (jlong)rate;
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_uk_co_bigirl_sender_SrtlaNative_linkFeedbackNative(
+    JNIEnv *env,
+    jobject object,
+    jlong handle,
+    jstring uplink_address) {
+  (void)object;
+  if (handle == 0 || uplink_address == NULL) return NULL;
+  const char *address = (*env)->GetStringUTFChars(env, uplink_address, NULL);
+  if (address == NULL) return NULL;
+  int64_t values[8];
+  int32_t result = bigirl_srtla_link_feedback(
+      (SrtlaSession *)(intptr_t)handle, address, values);
+  (*env)->ReleaseStringUTFChars(env, uplink_address, address);
+  if (result != 0) return NULL;
+  jlongArray array = (*env)->NewLongArray(env, 8);
+  if (array == NULL) return NULL;
+  jlong converted[8];
+  for (int i = 0; i < 8; ++i) converted[i] = (jlong)values[i];
+  (*env)->SetLongArrayRegion(env, array, 0, 8, converted);
+  return array;
 }
 
 JNIEXPORT jstring JNICALL

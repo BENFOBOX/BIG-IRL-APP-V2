@@ -250,6 +250,44 @@ pub unsafe extern "C" fn bigirl_srtla_link_bytes_per_second(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn bigirl_srtla_link_feedback(
+    session: *const SrtlaSession,
+    uplink_address: *const c_char,
+    output: *mut i64,
+) -> c_int {
+    let Some(session) = (unsafe { session.as_ref() }) else {
+        return -1;
+    };
+    if output.is_null() {
+        return -1;
+    }
+    let Ok(address) = read_string(uplink_address) else {
+        return -1;
+    };
+    let Ok(address) = address.parse::<IpAddr>() else {
+        return -1;
+    };
+    let snapshot = session.stats.get();
+    let Some(link) = snapshot.links.iter().find(|link| {
+        link.ip == address && link.connected && !link.timed_out
+    }) else {
+        return -1;
+    };
+    let values = [
+        i64::from(link.rtt_ms),
+        i64::from(link.bitrate_bytes_per_sec),
+        i64::from(link.cc_loss_permille),
+        link.last_srtla_ack_age_ms.map(|age| age.min(i64::MAX as u64) as i64).unwrap_or(-1),
+        link.data_packets_queued_total.min(i64::MAX as u64) as i64,
+        link.srtla_ack_entries_total.min(i64::MAX as u64) as i64,
+        link.srtla_ack_epoch.min(i64::MAX as u64) as i64,
+        i64::from(link.stall_gated || link.sole_carrier_excluded),
+    ];
+    unsafe { ptr::copy_nonoverlapping(values.as_ptr(), output, values.len()) };
+    0
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bigirl_srtla_error(
     session: *const SrtlaSession,
     output: *mut c_char,

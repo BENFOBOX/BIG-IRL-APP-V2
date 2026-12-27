@@ -32,6 +32,24 @@ Download a video to the phone, then use **Choose test video** in the debug contr
 
 A small CC0 pipeline check is [SampleFiles 1080p60 test video](https://samplefiles.com/video/mp4/sample-1080p-5s-60fps/), a five-second synthetic pattern. Its short loop is not representative of a real IRL scene; use a longer, appropriately licensed movement-rich clip for quality comparisons. Keep bitrate, profile, source and test conditions consistent, and measure receiver output separately. This mode does not itself simulate network faults or calculate VMAF.
 
+The paired debug controller can opt into two independent, bounded recovery experiments:
+`--rist-rtt-drop-ms 1000` on `rist_multipath` enables the pinned libRIST sender's
+slow-path muting, while `--srtla-latency-ms 2000` on an SRTLA test requests a
+2-second SRT recovery window. These are example test values, not proven optimal
+settings. Status reports the requested values, not negotiated latency. Omit the
+options for the existing behavior; neither alone enables adaptive encoder bitrate.
+The RIST receiver and SRTLA receiver must also provide enough recovery buffering.
+Measure receiver drops, frame timing, latency and link changes with matched tests
+before enabling any setting for normal streaming.
+
+The debug controller's `--adaptive` option is also available for RIST and SRTLA
+test modes. It starts conservatively, lowers the video target on sustained
+congestion, missing feedback or path loss, and raises it slowly when feedback is
+healthy. RIST multipath and SRTLA evaluate each carrying path separately; their
+loss metrics differ and must not be directly compared. This controller is an
+experiment, not a guarantee of smooth playback, and is not enabled for ordinary
+streaming. Manual bitrate changes turn it off. Receiver measurements remain essential.
+
 ## V2 resilience update
 
 - Saved SRT endpoint with the correct `/live` stream ID.

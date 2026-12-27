@@ -8,5 +8,6 @@ internal fun TestControlPanel(service: StreamingService?, streamState: Streaming
 internal class RemoteTestController(service: StreamingService) {
     val enabled: Boolean = false
     fun onRistStats(stats: RistSenderStats) = Unit
+    fun onManualBitrateChange() = Unit
     fun close() = Unit
 }

@@ -1361,13 +1361,17 @@ class StreamingService : Service(), ConnectChecker {
     fun adjustVideoBitrateKbps(deltaKbps: Int): Boolean {
         if (!state.wantsStreaming) return false
         val next = (state.requestedBitrateKbps + deltaKbps).coerceIn(1_000L, 20_000L)
-        return setVideoBitrateKbps(next, kotlin.math.abs(deltaKbps) >= 1_000)
+        val applied = setVideoBitrateKbps(next, kotlin.math.abs(deltaKbps) >= 1_000)
+        if (applied) testController.onManualBitrateChange()
+        return applied
     }
 
     internal fun setAdaptiveVideoBitrateKbps(bitrateKbps: Long): Boolean {
-        if (!state.wantsStreaming || !state.transportMode.isRist) return false
+        if (!state.wantsStreaming || (!state.transportMode.isRist && !state.transportMode.isSrtla)) return false
         return setVideoBitrateKbps(bitrateKbps.coerceIn(1_000L, 8_000L), false)
     }
+
+    internal fun srtlaFeedback(): List<SrtlaLinkFeedback> = srtlaProxy?.linkFeedback().orEmpty()
 
     private fun setVideoBitrateKbps(next: Long, requestKeyframe: Boolean): Boolean {
         return runCatching {

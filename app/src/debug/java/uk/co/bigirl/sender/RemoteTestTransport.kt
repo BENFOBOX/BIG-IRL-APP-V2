@@ -11,16 +11,26 @@ internal fun remoteTestTransport(mode: String): TransportMode? = when (mode) {
     else -> null
 }
 
-internal fun remoteTestEndpoint(mode: String): String = when (mode) {
-    "rist_private" -> "rist://100.68.249.56:11000"
-    "rist_public" -> TransportMode.RIST.defaultEndpoint
-    "rist_wifi" -> TransportMode.RIST_WIFI.defaultEndpoint
-    "rist_multipath" -> TransportMode.RIST_MULTIPATH.defaultEndpoint
-    "srtla_wifi", "srtla_sim", "srtla_multipath" -> {
-        val host = TransportMode.RIST_MULTIPATH.defaultEndpoint
-            .removePrefix("rist://").substringBeforeLast(':')
-        "srtla://$host:10012?streamid=live"
+internal fun remoteTestEndpoint(
+    mode: String,
+    ristRttDropMs: Int? = null,
+    srtlaLatencyMs: Int? = null,
+): String? {
+    if (ristRttDropMs != null && (mode != "rist_multipath" || ristRttDropMs !in 200..5000)) return null
+    if (srtlaLatencyMs != null && (!mode.startsWith("srtla_") || srtlaLatencyMs !in 120..5000)) return null
+    return when (mode) {
+        "rist_private" -> "rist://100.68.249.56:11000"
+        "rist_public" -> TransportMode.RIST.defaultEndpoint
+        "rist_wifi" -> TransportMode.RIST_WIFI.defaultEndpoint
+        "rist_multipath" -> TransportMode.RIST_MULTIPATH.defaultEndpoint +
+            (ristRttDropMs?.let { "?rtt-drop=$it" } ?: "")
+        "srtla_wifi", "srtla_sim", "srtla_multipath" -> {
+            val host = TransportMode.RIST_MULTIPATH.defaultEndpoint
+                .removePrefix("rist://").substringBeforeLast(':')
+            "srtla://$host:10012?streamid=live" +
+                (srtlaLatencyMs?.let { "&latency=$it" } ?: "")
+        }
+        "srt_public" -> TransportMode.SINGLE_SRT.defaultEndpoint
+        else -> null
     }
-    "srt_public" -> TransportMode.SINGLE_SRT.defaultEndpoint
-    else -> ""
 }

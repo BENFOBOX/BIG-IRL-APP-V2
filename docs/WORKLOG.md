@@ -2,6 +2,19 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-27 — Experimental per-path bitrate feedback
+
+- Extended paired debug tests to opt into adaptive bitrate for RIST Wi-Fi/multipath and SRTLA. For multipath RIST and SRTLA, the controller keeps separate path feedback, responds to sustained congestion, loss of a path or stale feedback, and increases slowly. The existing single-path RIST controller is retained. Manual bitrate changes disable the experimental controller. Normal streaming remains fixed-rate.
+- Exposed the pinned SRTLA sender's per-link RTT, loss estimate, ACK age, counters and exclusion state through the Android bridge; exported RIST control-feedback and RTT-mute state. SRTLA ACK entries and RIST control messages do not prove downstream video quality, and the two loss metrics are different. Controlled receiver and device tests are required before enabling adaptation by default.
+- Rust host `cargo check` against the pinned sender and a host C syntax check of the SRTLA JNI bridge passed. Focused Kotlin and paired-controller tests were run. The Android Gradle compile was stopped at the user's request; no APK was built and no CI run or push was started.
+- Host-side actions: installed an isolated Rust toolchain under the session workspace and ran local checks. No receiver, firewall or router changes.
+
+### 2026-12-27 — Prepare path recovery experiments
+
+- Added bounded, opt-in paired tests for the pinned libRIST sender's RTT-based multipath muting and for a configurable SRTLA SRT recovery latency. Existing defaults remain unchanged; the status values report requested settings, not measured negotiated latency. Neither change adds adaptive encoder bitrate or server-side fallback. The receiver's buffering and the actual negotiated delay must be checked during future tests.
+- Checked the pinned libRIST URL parser and RootEncoder 2.8.2 source for the parameter names and milliseconds units. Focused Kotlin tests, including the existing SRTLA config tests with RootEncoder's parser, and Python controller tests passed. Android debug Kotlin compiled using an existing AAPT2 override with the unchanged native build skipped; Gradle's unit test task could not finish because its offline cache lacks `org.json`. The Android NDK is also unavailable. No APK was built and no phone or receiver test was run.
+- Host-side actions: ran the existing Python controller test suite only. No service, firewall, or router changes.
+
 ### 2026-12-27 — Watchable copies of earlier RIST tests
 
 - The paired phone was not reporting, so no new stream was started. Created two browser-playable, re-encoded copies of the previous identified RIST SIM-only and Wi-Fi + SIM recordings in the existing authenticated recordings cache. The overlays show the 8,000 Kbps target and the range of sampled sender TX values from each test, clearly marked not live; these are not receiver throughput measurements.

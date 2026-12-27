@@ -7,17 +7,6 @@ import android.os.SystemClock
 private const val TS_PACKET_SIZE = 188
 internal const val RIST_MAX_PAYLOAD_SIZE = TS_PACKET_SIZE * 6
 
-internal data class RistSenderStats(
-    val peerId: Int,
-    val rttMs: Int,
-    val sentPackets: Long,
-    val retransmittedPackets: Long,
-    val bitrateBps: Long,
-    val retryBitrateBps: Long,
-    val sampledAtMs: Long,
-    val pathMask: Int = 0,
-)
-
 internal fun sendRistPayloads(data: ByteArray, send: (ByteArray) -> Unit) {
     require(data.isNotEmpty() && data.size % TS_PACKET_SIZE == 0) {
         "RIST payload must contain complete MPEG-TS packets"
@@ -73,11 +62,13 @@ internal class RistSender(
         retransmittedPackets: Long,
         bitrateBps: Long,
         retryBitrateBps: Long,
+        receivedPackets: Long,
+        rttMuted: Int,
     ) {
         if (closed) return
         val stats = RistSenderStats(
             peerId, rttMs, sentPackets, retransmittedPackets, bitrateBps,
-            retryBitrateBps, SystemClock.elapsedRealtime(), pathMask,
+            retryBitrateBps, SystemClock.elapsedRealtime(), pathMask, receivedPackets, rttMuted != 0,
         )
         mainHandler.post { if (!closed) onStats(stats) }
     }

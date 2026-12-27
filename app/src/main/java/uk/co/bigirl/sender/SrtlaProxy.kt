@@ -5,9 +5,6 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 
-internal fun bytesPerSecondToKbps(bytesPerSecond: Long): Long? =
-    bytesPerSecond.takeIf { it >= 0 }?.let { it * 8 / 1000 }
-
 internal class SrtlaProxy(
     context: Context,
     config: SrtlaConfig,
@@ -91,6 +88,16 @@ internal class SrtlaProxy(
 
     fun cellularTxRateKbps(): Long? = linkTxRateKbps(cellularAddress)
 
+    fun linkFeedback(): List<SrtlaLinkFeedback> = listOfNotNull(
+        linkFeedback(1, wifiAddress),
+        linkFeedback(2, cellularAddress),
+    )
+
+    private fun linkFeedback(pathMask: Int, address: String?): SrtlaLinkFeedback? {
+        if (nativeHandle == 0L || address.isNullOrBlank()) return null
+        return parseSrtlaLinkFeedback(pathMask, SrtlaNative.linkFeedbackNative(nativeHandle, address))
+    }
+
     private fun linkTxRateKbps(address: String?): Long? {
         if (nativeHandle == 0L || address.isNullOrBlank()) return null
         val bytesPerSecond = SrtlaNative.linkBytesPerSecondNative(nativeHandle, address)
@@ -128,6 +135,8 @@ private object SrtlaNative {
     external fun activeLinksNative(handle: Long): Int
 
     external fun linkBytesPerSecondNative(handle: Long, uplinkAddress: String): Long
+
+    external fun linkFeedbackNative(handle: Long, uplinkAddress: String): LongArray?
 
     external fun errorNative(handle: Long): String?
 

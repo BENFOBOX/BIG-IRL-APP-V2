@@ -24,7 +24,12 @@ internal data class SrtlaConfig(
     val host: String,
     val port: Int,
     val streamId: String,
+    val latencyMs: Int? = null,
 ) {
+    init {
+        require(latencyMs == null || latencyMs in 120..5000)
+    }
+
     fun localSrtEndpoint(localPort: Int): String {
         require(localPort in 1..65535)
         val encoded = URLEncoder.encode(streamId, StandardCharsets.UTF_8.name())
@@ -34,7 +39,8 @@ internal data class SrtlaConfig(
             .replace("%28", "(")
             .replace("%29", ")")
             .replace("%7E", "~")
-        return "srt://127.0.0.1:$localPort?streamid=$encoded"
+        val latency = latencyMs?.let { "&latency=$it" }.orEmpty()
+        return "srt://127.0.0.1:$localPort?streamid=$encoded$latency"
     }
 
     companion object {
@@ -50,14 +56,19 @@ internal data class SrtlaConfig(
                     return null
                 }
                 val parameters = uri.rawQuery?.split('&') ?: return null
-                if (parameters.any { !it.startsWith("streamid=") }) return null
-                val streamId = parameters
-                    .singleOrNull()
-                    ?.substringAfter('=')
+                if (parameters.any { !it.startsWith("streamid=") && !it.startsWith("latency=") }) return null
+                val streamId = parameters.filter { it.startsWith("streamid=") }
+                    .singleOrNull()?.substringAfter('=')
                     ?.let { URLDecoder.decode(it.replace("+", "%2B"), StandardCharsets.UTF_8.name()) }
                     ?.takeIf { it.isNotBlank() && it.length <= 512 && it.none(Char::isISOControl) }
                     ?: return null
-                SrtlaConfig(host, port, streamId)
+                val latencyParameters = parameters.filter { it.startsWith("latency=") }
+                if (latencyParameters.size > 1) return null
+                val latencyMs = latencyParameters.singleOrNull()?.let {
+                    it.substringAfter('=').toIntOrNull()?.takeIf { value -> value in 120..5000 }
+                        ?: return null
+                }
+                SrtlaConfig(host, port, streamId, latencyMs)
             }.getOrNull()
     }
 }

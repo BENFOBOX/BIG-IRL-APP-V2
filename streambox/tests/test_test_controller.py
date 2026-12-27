@@ -47,7 +47,7 @@ class CommandTest(unittest.TestCase):
             "expires_at": int(time.time()) + 60,
         }))
 
-    def test_adaptive_is_restricted_to_rist_tests(self):
+    def test_adaptive_is_restricted_to_rist_and_srtla_tests(self):
         command = self.command()
         command["adaptive"] = True
         self.assertTrue(controller.valid_command(command))
@@ -57,14 +57,14 @@ class CommandTest(unittest.TestCase):
         command["adaptive"] = "true"
         self.assertFalse(controller.valid_command(command))
 
-    def test_wifi_and_multipath_are_fixed_rate_only(self):
+    def test_wifi_and_multipath_allow_opt_in_adaptation(self):
         for mode in ("rist_wifi", "rist_multipath", "srtla_wifi", "srtla_sim",
                      "srtla_multipath"):
             command = self.command()
             command["mode"] = mode
             self.assertTrue(controller.valid_command(command))
             command["adaptive"] = True
-            self.assertFalse(controller.valid_command(command))
+            self.assertTrue(controller.valid_command(command))
 
     def test_bitrate_command_is_bounded(self):
         command = self.command()
@@ -75,6 +75,28 @@ class CommandTest(unittest.TestCase):
         for value in (999, 8001, True):
             command["bitrate_kbps"] = value
             self.assertFalse(controller.valid_command(command))
+
+    def test_transport_tuning_is_bounded_and_mode_specific(self):
+        command = self.command()
+        command["mode"] = "rist_multipath"
+        command["rist_rtt_drop_ms"] = 1000
+        self.assertTrue(controller.valid_command(command))
+        for value in (199, 5001, True, "1000"):
+            command["rist_rtt_drop_ms"] = value
+            self.assertFalse(controller.valid_command(command))
+        command["rist_rtt_drop_ms"] = 1000
+        command["mode"] = "rist_wifi"
+        self.assertFalse(controller.valid_command(command))
+        del command["rist_rtt_drop_ms"]
+        command["mode"] = "srtla_multipath"
+        command["srtla_latency_ms"] = 2000
+        self.assertTrue(controller.valid_command(command))
+        for value in (119, 5001, True, "2000"):
+            command["srtla_latency_ms"] = value
+            self.assertFalse(controller.valid_command(command))
+        command["srtla_latency_ms"] = 2000
+        command["mode"] = "rist_multipath"
+        self.assertFalse(controller.valid_command(command))
 
     def test_status_files_are_private(self):
         with tempfile.TemporaryDirectory() as directory:
