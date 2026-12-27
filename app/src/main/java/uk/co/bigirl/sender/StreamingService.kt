@@ -1064,23 +1064,10 @@ class StreamingService : Service(), ConnectChecker {
                 durable = true,
             )
 
-            val outputEndpoint = if (state.transportMode.isSrtla) {
+            if (state.transportMode.isSrtla) {
                 startSrtlaProxy(state.endpoint)
             } else {
-                state.endpoint
-            }
-            stream.startStream(
-                outputEndpoint,
-            )
-            if (state.requestedBitrateKbps != state.profile.videoBitrate / 1000L) {
-                runCatching {
-                    applyVideoBitrateWhenRunning(stream.isStreaming, state.requestedBitrateKbps) {
-                        stream.setVideoBitrateOnFly(it)
-                    }
-                }.onFailure { error ->
-                    Log.e(TAG, "Could not apply requested bitrate after starting", error)
-                    updateMessage("Bitrate change failed")
-                }
+                startOutputStream(state.endpoint)
             }
 
             true
@@ -1101,7 +1088,21 @@ class StreamingService : Service(), ConnectChecker {
         }
     }
 
-    private fun startSrtlaProxy(endpoint: String): String {
+    private fun startOutputStream(endpoint: String) {
+        stream.startStream(endpoint)
+        if (state.requestedBitrateKbps != state.profile.videoBitrate / 1000L) {
+            runCatching {
+                applyVideoBitrateWhenRunning(stream.isStreaming, state.requestedBitrateKbps) {
+                    stream.setVideoBitrateOnFly(it)
+                }
+            }.onFailure { error ->
+                Log.e(TAG, "Could not apply requested bitrate after starting", error)
+                updateMessage("Bitrate change failed")
+            }
+        }
+    }
+
+    private fun startSrtlaProxy(endpoint: String) {
         val config = SrtlaConfig.parseEndpoint(endpoint)
             ?: throw IllegalArgumentException("Invalid SRTLA destination")
         val pathSelection = checkNotNull(state.transportMode.networkPaths)
@@ -1124,8 +1125,7 @@ class StreamingService : Service(), ConnectChecker {
             srtlaLinksTotal = proxy.uplinkCount,
         )
         srtlaProxy = proxy
-        monitorSrtlaProxy(proxy)
-        return config.localSrtEndpoint(proxy.localSrtPort)
+        monitorSrtlaProxy(proxy, config.localSrtEndpoint(proxy.localSrtPort))
     }
 
     private fun networkAddress(network: Network, receiverHost: String): String? =
@@ -1143,8 +1143,9 @@ class StreamingService : Service(), ConnectChecker {
         } == true
     }
 
-    private fun monitorSrtlaProxy(proxy: SrtlaProxy) {
+    private fun monitorSrtlaProxy(proxy: SrtlaProxy, localEndpoint: String) {
         val startedAt = SystemClock.elapsedRealtime()
+        var localStreamStarted = false
         val poll = object : Runnable {
             override fun run() {
                 if (srtlaProxy !== proxy || !state.wantsStreaming) return
@@ -1157,13 +1158,29 @@ class StreamingService : Service(), ConnectChecker {
                     return
                 }
                 if (activeLinks > 0) retryIndex = 0
-                if (
-                    activeLinks == 0 &&
-                    SystemClock.elapsedRealtime() - startedAt >= SRTLA_LINK_TIMEOUT_MS
-                ) {
-                    stopSrtlaProxy()
-                    onConnectionFailed("No SRTLA receiver links became active")
-                    return
+                when (srtlaStartupAction(
+                    activeLinks,
+                    localStreamStarted,
+                    SystemClock.elapsedRealtime() - startedAt,
+                    SRTLA_LINK_TIMEOUT_MS,
+                )) {
+                    SrtlaStartupAction.START -> {
+                        localStreamStarted = true
+                        StreamDiagnostics.append(this@StreamingService, "SRTLA receiver ready; starting local SRT")
+                        try {
+                            startOutputStream(localEndpoint)
+                        } catch (error: Throwable) {
+                            stopSrtlaProxy()
+                            onConnectionFailed(error.message ?: "Could not start local SRT")
+                            return
+                        }
+                    }
+                    SrtlaStartupAction.TIMEOUT -> {
+                        stopSrtlaProxy()
+                        onConnectionFailed("No SRTLA receiver links became active")
+                        return
+                    }
+                    SrtlaStartupAction.WAIT -> Unit
                 }
                 mainHandler.postDelayed(this, SRTLA_POLL_INTERVAL_MS)
             }
