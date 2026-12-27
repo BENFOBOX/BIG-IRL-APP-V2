@@ -4,12 +4,21 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Build target
+        type: choice
+        options:
+          - app
+          - receiver
+        default: app
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || inputs.target != 'receiver'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
 
@@ -68,4 +77,48 @@ jobs:
         with:
           name: BIG-IRL-APP-V2-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  experimental-receiver:
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'receiver'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - name: Check out build configuration
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out pinned receiver source
+        uses: actions/checkout@v4
+        with:
+          repository: OpenIRL/srtla
+          ref: 2b19d400d88f2a35ad225d2ea048c04335e69803
+          path: receiver-source
+          submodules: recursive
+          persist-credentials: false
+      - name: Build ARM64 image
+        run: >-
+          docker build --tag bigirl-srtla-receiver:experiment
+          --file streambox/srtla-receiver.Dockerfile receiver-source
+      - name: Smoke test isolated receiver
+        run: |
+          docker run --rm bigirl-srtla-receiver:experiment --help
+          docker run -d --name receiver-smoke --network none \
+            bigirl-srtla-receiver:experiment \
+            --srtla_port 10012 --srt_hostname 127.0.0.1 --srt_port 10000
+          trap 'docker rm -f receiver-smoke >/dev/null 2>&1 || true' EXIT
+          sleep 5
+          docker logs receiver-smoke
+          test "$(docker inspect -f '{{.State.Running}}' receiver-smoke)" = true
+      - name: Package image
+        run: |
+          docker save bigirl-srtla-receiver:experiment | gzip > srtla-receiver-arm64.tar.gz
+          sha256sum srtla-receiver-arm64.tar.gz > srtla-receiver-arm64.tar.gz.sha256
+      - name: Upload experimental receiver
+        uses: actions/upload-artifact@v4
+        with:
+          name: srtla-receiver-arm64-experiment
+          path: |
+            srtla-receiver-arm64.tar.gz
+            srtla-receiver-arm64.tar.gz.sha256
           if-no-files-found: error
