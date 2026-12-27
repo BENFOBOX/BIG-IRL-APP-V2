@@ -57,6 +57,27 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
+      - name: Test persistent signing configuration
+        run: |
+          TEST_KEYSTORE="$RUNNER_TEMP/bigirl-signing-test.p12"
+          TEST_REPORT="$RUNNER_TEMP/bigirl-signing-test.txt"
+          trap 'rm -f "$TEST_KEYSTORE" "$TEST_REPORT"' EXIT
+          export TEST_STORE_PASSWORD
+          TEST_STORE_PASSWORD="$(openssl rand -hex 16)"
+          keytool -genkeypair -alias test -keyalg RSA -keysize 2048 -validity 1 \
+            -dname CN=BIGIRLSigningTest -storetype PKCS12 -keystore "$TEST_KEYSTORE" \
+            -storepass:env TEST_STORE_PASSWORD -keypass:env TEST_STORE_PASSWORD -noprompt
+          EXPECTED="$(keytool -exportcert -alias test -keystore "$TEST_KEYSTORE" \
+            -storepass:env TEST_STORE_PASSWORD | sha256sum | cut -d' ' -f1 | tr '[:lower:]' '[:upper:]')"
+          BIGIRL_DEBUG_KEYSTORE_PATH="$TEST_KEYSTORE" \
+          BIGIRL_DEBUG_STORE_PASSWORD="$TEST_STORE_PASSWORD" \
+          BIGIRL_DEBUG_KEY_ALIAS=test BIGIRL_DEBUG_KEY_PASSWORD="$TEST_STORE_PASSWORD" \
+            gradle --no-daemon --max-workers=2 -I android17.init.gradle \
+            -Pandroid.builtInKotlin=false -Pandroid.newDsl=false \
+            -Pandroid.sourceset.disallowProvider=false -PenableDebugTailnet=true \
+            :app:signingReport > "$TEST_REPORT"
+          tr -d ':' < "$TEST_REPORT" | grep -F "$EXPECTED" > /dev/null
+
       - name: Prepare optional persistent debug signing key
         env:
           DEBUG_KEYSTORE: ${{ secrets.BIGIRL_DEBUG_KEYSTORE_BASE64 }}
