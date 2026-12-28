@@ -24,6 +24,8 @@ plugins {
 
 val enableDebugTailnet = providers.gradleProperty("enableDebugTailnet")
     .map(String::toBoolean).getOrElse(false)
+val diagnosticInstall = providers.gradleProperty("diagnosticInstall")
+    .map(String::toBoolean).getOrElse(false)
 val debugSigningValues = listOf(
     "BIGIRL_DEBUG_KEYSTORE_PATH",
     "BIGIRL_DEBUG_STORE_PASSWORD",
@@ -95,6 +97,7 @@ android {
 
     defaultConfig {
         applicationId = "uk.co.bigirl.sender"
+        manifestPlaceholders["appLabel"] = "BIG IRL APP V2"
         minSdk = if (enableDebugTailnet) 29 else 26
         targetSdk = 35
         versionCode = 1
@@ -103,6 +106,13 @@ android {
         buildConfigField("boolean", "APP_SOURCE_DIRTY", appSourceDirty.get().toString())
         ndk {
             abiFilters += "arm64-v8a"
+        }
+    }
+
+    buildTypes.getByName("debug") {
+        if (diagnosticInstall) {
+            applicationIdSuffix = ".diagnostic"
+            manifestPlaceholders["appLabel"] = "BIG IRL Diagnostics"
         }
     }
 

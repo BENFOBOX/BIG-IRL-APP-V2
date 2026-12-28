@@ -16,7 +16,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="BIG IRL APP V2"
+        android:label="${appLabel}"
         android:theme="@style/Theme.BigIrlV2"
         android:usesCleartextTraffic="true">
 

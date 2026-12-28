@@ -10,6 +10,7 @@ on:
         type: choice
         options:
           - app
+          - diagnostic
           - test-only
           - receiver
           - sender
@@ -20,7 +21,7 @@ permissions:
 
 jobs:
   build:
-    if: github.event_name != 'workflow_dispatch' || inputs.target == 'app' || inputs.target == 'test-only'
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'app' || inputs.target == 'diagnostic' || inputs.target == 'test-only'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
 
@@ -108,7 +109,7 @@ jobs:
           :app:testDebugUnitTest --stacktrace
 
       - name: Test and build debug APK
-        if: github.event_name != 'workflow_dispatch' || inputs.target == 'app'
+        if: github.event_name != 'workflow_dispatch' || inputs.target == 'app' || inputs.target == 'diagnostic'
         env:
           BIGIRL_DEBUG_STORE_PASSWORD: ${{ secrets.BIGIRL_DEBUG_STORE_PASSWORD }}
           BIGIRL_DEBUG_KEY_ALIAS: ${{ secrets.BIGIRL_DEBUG_KEY_ALIAS }}
@@ -117,7 +118,16 @@ jobs:
           gradle --no-daemon --max-workers=2 -I android17.init.gradle
           -Pandroid.builtInKotlin=false -Pandroid.newDsl=false
           -Pandroid.sourceset.disallowProvider=false -PenableDebugTailnet=true
+          -PdiagnosticInstall=${{ inputs.target == 'diagnostic' }}
           :app:testDebugUnitTest :app:assembleDebug --stacktrace
+
+      - name: Verify diagnostic package identity
+        if: github.event_name == 'workflow_dispatch' && inputs.target == 'diagnostic'
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          BADGING="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK")"
+          echo "$BADGING" | grep -F "package: name='uk.co.bigirl.sender.diagnostic'"
+          echo "$BADGING" | grep -F "application-label:'BIG IRL Diagnostics'"
 
       - name: Remove temporary debug signing key
         if: always()
@@ -132,10 +142,10 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload debug APK
-        if: success() && (github.event_name != 'workflow_dispatch' || inputs.target == 'app')
+        if: success() && (github.event_name != 'workflow_dispatch' || inputs.target == 'app' || inputs.target == 'diagnostic')
         uses: actions/upload-artifact@v4
         with:
-          name: BIG-IRL-APP-V2-debug-apk
+          name: ${{ inputs.target == 'diagnostic' && 'BIG-IRL-APP-V2-diagnostic-apk' || 'BIG-IRL-APP-V2-debug-apk' }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
