@@ -2,6 +2,14 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-28 — Complete RIST and SRTLA path comparison
+
+- Ran a 60-second fixed-bitrate 720p30, 3.5 Mbps test-video session for each remaining mode: RIST SIM-only, and SRTLA Wi-Fi-only, SIM-only, and Wi-Fi + SIM. Together with the preceding RIST Wi-Fi-only and multipath sessions, this covers all six requested RIST/SRTLA path combinations. Labelled the isolated files with their requested settings, not measured output quality.
+- RIST SIM produced 1,089 timestamped frames over 39.69 seconds, approximately 27.41 fps, with ffprobe decode errors. The sender reported one active link during the sampled interval.
+- SRTLA Wi-Fi produced 1,535 timestamped frames over 55.921 seconds, approximately 27.43 fps, with no ffprobe-reported errors. SRTLA SIM produced 936 frames over 34.148 seconds, approximately 27.38 fps, with decode errors. SRTLA Wi-Fi + SIM produced 1,376 frames over 52.439 seconds, approximately 26.22 fps, with decode errors. The sender reported one active path for each single-link test and two for the combined test in sampled status.
+- Each test was a single run, and the SRTLA and RIST receive pipelines differ, so this is not a controlled protocol ranking or a diagnosis of timestamp irregularity. The recorded duration is timestamp span, not a direct measurement of transport uptime. Direct single-SRT and native bonded-SRT modes were not rerun.
+- Host-side actions: ran a temporary SRTLA receiver and IPv6 bridge and isolated each SRT output into its own file. Stopped the temporary receiver and bridge and verified ports 10012, 10013 and 19003 were closed. All six originals appeared in the authenticated recordings manager and served HTTP byte ranges.
+
 ### 2026-12-28 — Fresh labelled tests
 
 - At the user's request, deleted the 85 recordings listed by the deployed manager, including their associated playback caches. One stale RIST session had held a file open for over ten hours; sent its normal stop command before deleting that file. The phone's test source and recordings outside this manager were not deleted.
