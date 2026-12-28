@@ -60,7 +60,12 @@ streaming. Manual bitrate changes turn it off. Receiver measurements remain esse
 
 ## StreamBox recordings manager
 
-Copy `streambox/install-recordings-manager.sh` to the StreamBox and run it once. It installs a boot-enabled browser manager at `http://192.168.1.27:8081` with playback, download, storage reporting and token-protected deletion.
+The current Nano recordings manager is available through the authenticated web
+proxy at `http://192.168.1.27/recordings/` on the home network, or at
+`http://100.68.249.56/recordings/` when the client can reach the Nano through
+Tailscale. The manager itself listens on loopback. The repository's older
+`streambox/install-recordings-manager.sh` does not match the deployed service;
+do not run it over the existing manager without reconciling its differences.
 ### Bonded receiver integration
 
 Receiver values and the native sender boundary are documented in `BONDING-PATCH-NOTES.md`. The public receiver is `145.40.153.191`, using UDP ports `10010` (Wi-Fi member) and `10011` (cellular member). The current RootEncoder single-link path is not bonded. The app requests cellular availability while streaming but leaves routing to Android's default network; with Wi-Fi off, that should be cellular. A private endpoint such as `192.168.1.27:10000` is only reachable on the home network.

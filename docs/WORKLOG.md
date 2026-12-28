@@ -2,6 +2,12 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-28 — Repair recordings access and listing
+
+- Updated the app's StreamBox WebView to use the authenticated nginx recordings path, preferring the home LAN and falling back to the Tailscale address on connection errors. The monitor uses the same host order. This does not route WebView requests through the embedded Tailscale experiment.
+- Added a guarded patch for the deployed manager: listing recordings no longer remuxes and probes every file. Duration and video metadata are omitted from the list; preparing a playback copy remains on demand. The repository installer is an older, different implementation and was not deployed.
+- Host-side actions: backed up the deployed manager at `/usr/local/bin/bigirl-recordings-web.py.before-fast-list-20261228`, applied the guarded patch, and restarted only the recordings web service. Verified its list returns 85 entries promptly, nginx still returns 401 to unauthenticated LAN requests, and receiver and RIST recorder services remain active. A recent RIST file was prepared and served with an HTTP range response on an isolated local test service. Actual Android/browser sign-in and playback still need user verification.
+
 ### 2026-12-27 — Experimental per-path bitrate feedback
 
 - Extended paired debug tests to opt into adaptive bitrate for RIST Wi-Fi/multipath and SRTLA. For multipath RIST and SRTLA, the controller keeps separate path feedback, responds to sustained congestion, loss of a path or stale feedback, and increases slowly. The existing single-path RIST controller is retained. Manual bitrate changes disable the experimental controller. Normal streaming remains fixed-rate.

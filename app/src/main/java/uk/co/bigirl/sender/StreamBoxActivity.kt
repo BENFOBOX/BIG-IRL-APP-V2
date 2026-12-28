@@ -21,6 +21,8 @@ import androidx.activity.ComponentActivity
 class StreamBoxActivity : ComponentActivity() {
 
     private lateinit var webView: WebView
+    private var currentPage = StreamBoxPage.RECORDINGS
+    private var hostIndex = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,19 +103,24 @@ class StreamBoxActivity : ComponentActivity() {
     }
 
     private fun loadRecordings() {
-        webView.clearCache(true)
-        webView.webViewClient = createStreamBoxClient()
-        webView.loadUrl(
-  "$STREAMBOX_RECORDINGS_URL?refresh=${System.currentTimeMillis()}"
-        )
+        loadPage(StreamBoxPage.RECORDINGS)
     }
 
     private fun loadMonitor() {
+        loadPage(StreamBoxPage.MONITOR)
+    }
+
+    private fun loadPage(page: StreamBoxPage) {
+        currentPage = page
+        hostIndex = 0
         webView.clearCache(true)
         webView.webViewClient = createStreamBoxClient()
-        webView.loadUrl(
-  "$STREAMBOX_MONITOR_URL?refresh=${System.currentTimeMillis()}"
-        )
+        loadCurrentHost()
+    }
+
+    private fun loadCurrentHost() {
+        val url = streamBoxUrl(currentPage, streamBoxHosts[hostIndex])
+        webView.loadUrl("$url?refresh=${System.currentTimeMillis()}")
     }
 
     private fun createStreamBoxClient() =
@@ -124,7 +131,7 @@ class StreamBoxActivity : ComponentActivity() {
   ): Boolean {
       val scheme = request.url.scheme
       if (scheme == "http" || scheme == "https") {
-          if (request.url.host == STREAMBOX_HOST) return false
+          if (request.url.host in streamBoxHosts) return false
           startActivity(Intent(Intent.ACTION_VIEW, request.url))
           return true
       }
@@ -145,7 +152,13 @@ class StreamBoxActivity : ComponentActivity() {
       request: WebResourceRequest,
       error: WebResourceError,
   ) {
-      if (request.isForMainFrame) showOfflinePage()
+      if (!request.isForMainFrame || request.url.host != streamBoxHosts[hostIndex]) return
+      if (hostIndex + 1 < streamBoxHosts.size) {
+          hostIndex++
+          loadCurrentHost()
+      } else {
+          showOfflinePage()
+      }
   }
         }
 
@@ -184,7 +197,7 @@ class StreamBoxActivity : ComponentActivity() {
   <html>
   <body style="background:#071019;color:white;font-family:sans-serif;padding:24px">
   <h2>StreamBox unavailable</h2>
-  <p>Turn on Tailscale on this phone, then retry.</p>
+  <p>Connect to the home Wi-Fi, or enable Tailscale access for BIG IRL, then retry.</p>
   <button style="padding:14px;margin:6px" onclick="location.href='retry:'">RETRY</button>
   <button style="padding:14px;margin:6px" onclick="location.href='tailscale:'">OPEN TAILSCALE</button>
   <button style="padding:14px;margin:6px" onclick="location.href='browser:'">OPEN IN BROWSER</button>
@@ -198,12 +211,12 @@ class StreamBoxActivity : ComponentActivity() {
       request: WebResourceRequest,
   ): Boolean {
       when (request.url.scheme) {
-          "retry" -> loadRecordings()
+          "retry" -> loadPage(currentPage)
           "tailscale" -> openTailscale()
           "browser" -> startActivity(
               Intent(
                   Intent.ACTION_VIEW,
-                  Uri.parse(STREAMBOX_RECORDINGS_URL),
+                  Uri.parse(streamBoxUrl(currentPage, streamBoxHosts.first())),
               )
           )
       }
@@ -263,11 +276,6 @@ class StreamBoxActivity : ComponentActivity() {
     }
 
     private companion object {
-        const val STREAMBOX_HOST = "100.68.249.56"
-        const val STREAMBOX_RECORDINGS_URL =
-  "http://100.68.249.56:8081/"
-        const val STREAMBOX_MONITOR_URL =
-  "http://100.68.249.56/"
         const val TAILSCALE_STORE_URL =
   "https://play.google.com/store/apps/details?id=com.tailscale.ipn"
     }
