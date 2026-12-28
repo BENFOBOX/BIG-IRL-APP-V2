@@ -2,6 +2,15 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-28 — Paired controls and source-side FPS diagnostics
+
+- The user ran a manual SRT redundancy test. The phone's last paired status reported `BONDED_SRT` and connecting; the bonded receiver logged no connection and produced no file during the observed window. The status was stale when inspected, so this does not establish whether traffic reached the Nano or why the test failed.
+- Extended opt-in debug pairing to start all existing transports and profiles, including SRT redundancy with an explicitly supplied destination, and to update saved destinations, select the camera or an already chosen test video, operate the torch, stop a stream and adjust bitrate. Destination changes are rejected while streaming and validated using the same rules as local starts. The user must still grant Android permissions and select a video using the system picker.
+- Added sender-side encoded FPS to paired status and an opt-in FPS-limiter comparison for bounded tests. These are diagnostics, not a proven frame-rate fix. The limiter returns to the normal setting after the test; any longer loss-of-contact allowance must also be explicitly requested and remains bounded.
+- The user-selected test video is retained for switching during the lifetime of the streaming service, then its persisted read permission is released. The paired-control panel describes the expanded permissions.
+- Compared a downloaded copy of the documented reference clip against the first five seconds of the direct-SRT recording using locally downscaled grayscale frames. Their best alignment had mean absolute pixel difference 4.19/255, consistent with the reference being the selected clip but not proof that the phone file is byte-identical.
+- Added a manually dispatched GitHub test-only job target so Android unit tests and compilation can run without producing another APK. The receiver timing and whole-stream handoff issues still require diagnosis and device verification; no streaming-quality or seamless-handoff fix is claimed.
+
 ### 2026-12-28 — Direct SRT timing checks
 
 - With the paired phone reporting a test video and Wi-Fi as its default route, ran two separate 60-second fixed-bitrate direct SRT tests, targeting 3.5 Mbps at 720p30 and 1080p60. The sender reported streaming throughout sampled intervals and stopped at its test limit. The listener accepted each session; this is not a failover test.

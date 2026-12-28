@@ -32,12 +32,51 @@ class CommandTest(unittest.TestCase):
         self.assertTrue(controller.valid_command(self.command()))
 
     def test_rejects_expired_or_unbounded_tests(self):
-        for field, value in (("expires_at", 1), ("duration_seconds", 61),
+        for field, value in (("expires_at", 1), ("duration_seconds", 301),
                              ("bitrate_kbps", 8001), ("mode", "other"),
                              ("profile", "other")):
             command = self.command()
             command[field] = value
             self.assertFalse(controller.valid_command(command), field)
+
+    def test_bonded_and_other_profiles_allow_explicit_destination(self):
+        command = self.command()
+        command["mode"] = "srt_bonded"
+        self.assertFalse(controller.valid_command(command))
+        command["destination"] = "srt-bond://[2001:db8::1]:10010,10011/live"
+        for profile in ("RELIABLE_720P30", "SMOOTH_720P60",
+                        "QUALITY_1080P30", "MAXIMUM_1080P60"):
+            command["profile"] = profile
+            self.assertTrue(controller.valid_command(command))
+        for destination in ("", "srt://host/with space", "x" * 1025):
+            command["destination"] = destination
+            self.assertFalse(controller.valid_command(command))
+
+    def test_offline_grace_is_explicit_and_bounded(self):
+        command = self.command()
+        self.assertTrue(controller.valid_command(command))
+        command["offline_grace_seconds"] = 30
+        self.assertTrue(controller.valid_command(command))
+        for value in (14, 31, 121, True, "30"):
+            command["offline_grace_seconds"] = value
+            self.assertFalse(controller.valid_command(command))
+        command["duration_seconds"] = 180
+        command["offline_grace_seconds"] = 120
+        self.assertTrue(controller.valid_command(command))
+
+    def test_custom_destination_cannot_silently_discard_tuning(self):
+        command = self.command()
+        command["mode"] = "rist_multipath"
+        command["destination"] = "rist://example.test:11000"
+        command["rist_rtt_drop_ms"] = 1000
+        self.assertFalse(controller.valid_command(command))
+
+    def test_fps_limiter_override_must_be_boolean(self):
+        command = self.command()
+        command["limit_fps"] = False
+        self.assertTrue(controller.valid_command(command))
+        command["limit_fps"] = "false"
+        self.assertFalse(controller.valid_command(command))
 
     def test_stop_does_not_require_a_profile(self):
         self.assertTrue(controller.valid_command({
@@ -46,6 +85,34 @@ class CommandTest(unittest.TestCase):
             "mode": "stop",
             "expires_at": int(time.time()) + 60,
         }))
+
+    def test_configure_requires_known_transport_and_destination(self):
+        command = {
+            "id": "configure",
+            "session": "session1",
+            "mode": "configure",
+            "transport": "srt_bonded",
+            "destination": "srt-bond://[2001:db8::1]:10010,10011/live",
+            "expires_at": int(time.time()) + 60,
+        }
+        self.assertTrue(controller.valid_command(command))
+        command["transport"] = "unknown"
+        self.assertFalse(controller.valid_command(command))
+        command["transport"] = "srt_public"
+        command["destination"] = "bad destination"
+        self.assertFalse(controller.valid_command(command))
+
+    def test_source_and_torch_commands_are_explicit(self):
+        command = {"id": "test1", "session": "session1",
+                   "expires_at": int(time.time()) + 60,
+                   "mode": "source", "source": "test_video"}
+        self.assertTrue(controller.valid_command(command))
+        command["source"] = "content://some-file"
+        self.assertFalse(controller.valid_command(command))
+        command.update(mode="torch", enabled=True)
+        self.assertTrue(controller.valid_command(command))
+        command["enabled"] = "true"
+        self.assertFalse(controller.valid_command(command))
 
     def test_adaptive_is_restricted_to_rist_and_srtla_tests(self):
         command = self.command()

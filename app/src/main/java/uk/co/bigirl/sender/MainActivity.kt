@@ -77,7 +77,7 @@ import kotlinx.coroutines.delay
 private const val LEGACY_LAN_ENDPOINT = "srt://192.168.1.27:10000/live"
 private const val LEGACY_TAILSCALE_RIST_ENDPOINT = "rist://100.68.249.56:11000"
 
-private fun saveTransportEndpoint(
+internal fun saveTransportEndpoint(
     preferences: android.content.SharedPreferences,
     mode: TransportMode,
     endpoint: String,
@@ -207,6 +207,20 @@ private fun BigIrlV2(service: StreamingService?, pipMode: Boolean) {
             else -> selectedTransport.defaultEndpoint
         }
         mutableStateOf(initialEndpoint)
+    }
+    DisposableEffect(preferences, selectedTransport) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            val expected = when {
+                selectedTransport.isSrtla -> "endpoint_srtla"
+                selectedTransport.isRist -> "endpoint_rist"
+                else -> "endpoint_${selectedTransport.name.lowercase()}"
+            }
+            if (key == expected) {
+                preferences.getString(expected, null)?.let { endpoint = it }
+            }
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     var selectedProfile by remember {
         val saved = preferences.getString("profile", StreamProfile.MAXIMUM_1080P60.name)

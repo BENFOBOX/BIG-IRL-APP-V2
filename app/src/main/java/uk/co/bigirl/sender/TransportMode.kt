@@ -1,5 +1,23 @@
 package uk.co.bigirl.sender
 
+internal fun validTransportEndpoint(mode: TransportMode, endpoint: String): Boolean {
+    val parsed = runCatching { java.net.URI(endpoint) }.getOrNull()
+    return when {
+        mode == TransportMode.SINGLE_SRT ->
+            parsed?.scheme.equals(mode.scheme, ignoreCase = true) &&
+                !parsed?.host.isNullOrBlank() &&
+                (parsed?.port ?: -1) in 1..65535 &&
+                !parsed?.path.isNullOrBlank() && parsed?.path != "/"
+        mode.isRist ->
+            parsed?.scheme.equals(mode.scheme, ignoreCase = true) &&
+                !parsed?.host.isNullOrBlank() &&
+                (parsed?.port ?: -1) in 1..65535
+        mode == TransportMode.BONDED_SRT -> BondingConfig.parseEndpoint(endpoint) != null
+        mode.isSrtla -> SrtlaConfig.parseEndpoint(endpoint) != null
+        else -> false
+    }
+}
+
 enum class NetworkPathSelection(
     val usesWifi: Boolean,
     val usesCellular: Boolean,

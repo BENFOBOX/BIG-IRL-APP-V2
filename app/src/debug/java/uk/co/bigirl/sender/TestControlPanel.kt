@@ -101,6 +101,7 @@ internal class RemoteTestController(private val service: StreamingService) {
     private var latestRistStats: RistSenderStats? = null
     private var ristRttDropMs: Int? = null
     private var srtlaLatencyMs: Int? = null
+    private var offlineGraceMs = MAX_OFFLINE_MS
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
     private var generation = 0L
@@ -233,7 +234,7 @@ internal class RemoteTestController(private val service: StreamingService) {
             while (enabled && generation == currentGeneration) {
                 val now = SystemClock.elapsedRealtime()
                 if (ownsStream && remoteTestMustStop(
-                        now, testEnd, lastContact, MAX_OFFLINE_MS,
+                        now, testEnd, lastContact, offlineGraceMs,
                     )
                 ) {
                     service.stopStream()
@@ -272,11 +273,14 @@ internal class RemoteTestController(private val service: StreamingService) {
                     .put("mode", state.transportMode.name)
                     .put("profile", state.profile.name)
                     .put("video_source", if (state.benchmarkVideo) "test_video" else "camera")
+                    .put("torch_enabled", state.torchEnabled)
                     .put("prepared", state.isPrepared)
                     .put("streaming", state.isStreaming)
                     .put("wants_streaming", state.wantsStreaming)
                     .put("bitrate_kbps", state.bitrateKbps)
                     .put("target_kbps", state.requestedBitrateKbps)
+                    .put("encoder_fps", service.currentEncoderFps() ?: -1)
+                    .put("bonded_links", state.bondedLinksConnected)
                     .put("rist_links", state.ristLinksConnected)
                     .put("rist_path_mask", state.ristPathMask)
                     .put("srtla_links", state.srtlaLinksConnected)
@@ -332,12 +336,49 @@ internal class RemoteTestController(private val service: StreamingService) {
                         ) {
                             commandId = id
                             if (mode == "stop") {
-                                if (ownsStream) service.stopStream()
+                                if (service.currentState().wantsStreaming) service.stopStream()
                                 ownsStream = false
                                 status = "Test stopped remotely"
+                            } else if (mode == "configure") {
+                                val requestedMode = command.optString("transport")
+                                val transport = remoteTestTransport(requestedMode)
+                                val destination = command.opt("destination") as? String
+                                val validated = destination?.let {
+                                    remoteTestEndpoint(requestedMode, destination = it)
+                                }
+                                status = if (!service.currentState().wantsStreaming &&
+                                    transport != null && validated != null
+                                ) {
+                                    saveTransportEndpoint(
+                                        service.getSharedPreferences("big_irl_v2", android.content.Context.MODE_PRIVATE),
+                                        transport,
+                                        validated,
+                                    )
+                                    "Destination updated for ${transport.label}"
+                                } else {
+                                    "Rejected: streaming or invalid destination"
+                                }
+                            } else if (mode == "source") {
+                                val source = command.optString("source")
+                                status = if (!service.currentState().wantsStreaming &&
+                                    service.selectRemoteVideoSource(source)
+                                ) {
+                                    "Video source updated"
+                                } else {
+                                    "Rejected: streaming or source unavailable"
+                                }
+                            } else if (mode == "torch") {
+                                val desired = command.opt("enabled")
+                                status = if (desired is Boolean &&
+                                    (service.currentState().torchEnabled == desired || service.toggleTorch())
+                                ) {
+                                    "Torch updated"
+                                } else {
+                                    "Rejected: torch unavailable"
+                                }
                             } else if (mode == "bitrate") {
                                 val bitrate = command.optInt("bitrate_kbps", 0)
-                                status = if (ownsStream && service.currentState().wantsStreaming &&
+                                status = if (service.currentState().wantsStreaming &&
                                     bitrate in 1000..8000 &&
                                     service.adjustVideoBitrateKbps(
                                         bitrate - service.currentState().requestedBitrateKbps.toInt(),
@@ -348,7 +389,7 @@ internal class RemoteTestController(private val service: StreamingService) {
                                     resetBondedFeedback()
                                     "Test running | target $bitrate Kbps"
                                 } else {
-                                    "Rejected: no owned test or invalid bitrate"
+                                    "Rejected: no stream or invalid bitrate"
                                 }
                             } else if (ownsStream || service.currentState().wantsStreaming) {
                                 status = "Rejected: a stream is already running"
@@ -356,35 +397,48 @@ internal class RemoteTestController(private val service: StreamingService) {
                                 val transport = remoteTestTransport(mode)
                                 val profile = when (command.optString("profile")) {
                                     "RELIABLE_720P30" -> StreamProfile.RELIABLE_720P30
+                                    "SMOOTH_720P60" -> StreamProfile.SMOOTH_720P60
+                                    "QUALITY_1080P30" -> StreamProfile.QUALITY_1080P30
                                     "MAXIMUM_1080P60" -> StreamProfile.MAXIMUM_1080P60
                                     else -> null
                                 }
                                 val bitrate = command.optInt("bitrate_kbps", 0)
                                 val seconds = command.optInt("duration_seconds", 0)
+                                val offlineSeconds = command.optInt("offline_grace_seconds", 15)
+                                val limitFps = command.opt("limit_fps")
                                 val adaptiveRequested = command.opt("adaptive") == true
                                 val dropValue = command.opt("rist_rtt_drop_ms")
                                 val latencyValue = command.opt("srtla_latency_ms")
+                                val destinationValue = command.opt("destination")
                                 val tuningTypesValid =
                                     (!command.has("rist_rtt_drop_ms") || dropValue is Int) &&
-                                    (!command.has("srtla_latency_ms") || latencyValue is Int)
+                                    (!command.has("srtla_latency_ms") || latencyValue is Int) &&
+                                    (!command.has("destination") || destinationValue is String) &&
+                                    (!command.has("limit_fps") || limitFps is Boolean) &&
+                                    (!command.has("offline_grace_seconds") ||
+                                        command.opt("offline_grace_seconds") is Int)
                                 val endpoint = remoteTestEndpoint(
-                                    mode, dropValue as? Int, latencyValue as? Int,
+                                    mode, dropValue as? Int, latencyValue as? Int, destinationValue as? String,
                                 )
                                 if (transport == null || profile == null ||
                                     endpoint == null || !tuningTypesValid ||
-                                    bitrate !in 1000..8000 || seconds !in 10..60 ||
+                                    bitrate !in 1000..8000 || seconds !in 10..300 ||
+                                    offlineSeconds !in 15..120 ||
+                                    (offlineSeconds > 15 && offlineSeconds > seconds) ||
                                     (command.has("adaptive") && command.opt("adaptive") !is Boolean) ||
                                     (adaptiveRequested && !transport.isRist && !transport.isSrtla)
                                 ) {
                                     status = "Rejected: invalid test"
                                 } else {
                                     testEnd = SystemClock.elapsedRealtime() + seconds * 1000L
+                                    offlineGraceMs = offlineSeconds * 1000L
                                     ownsStream = true
                                     ristRttDropMs = dropValue as? Int
                                     srtlaLatencyMs = latencyValue as? Int
                                     val started = service.selectTransport(transport) &&
                                         service.selectProfile(profile) &&
                                         service.prepareForRemoteTest() &&
+                                        service.setTestFpsLimit(limitFps as? Boolean ?: true) &&
                                         service.startTransport(transport, endpoint)
                                     if (started) {
                                         val bonded = if (adaptiveRequested &&
@@ -458,6 +512,8 @@ internal fun TestControlPanel(service: StreamingService?, streamState: Streaming
             }) { Text("Return to camera") }
         }
         Text("Debug test control: ${controller?.status ?: "Service unavailable"}")
+        Text("Paired control can change source, torch and destinations, and start or stop streams.")
+        Text("The selected test video stays available until this service closes.")
         if (controller?.enabled != true) {
             OutlinedTextField(
                 value = token,

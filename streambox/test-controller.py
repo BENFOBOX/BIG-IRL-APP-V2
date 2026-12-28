@@ -13,6 +13,15 @@ from pathlib import Path
 
 HOME = Path.home() / ".config" / "bigirl-test-control"
 MAX_BODY = 16384
+TRANSPORT_MODES = (
+    "rist_private", "rist_public", "rist_wifi", "rist_multipath", "srt_public",
+    "srt_bonded", "srtla_wifi", "srtla_sim", "srtla_multipath",
+)
+
+
+def valid_destination(value):
+    return (isinstance(value, str) and 0 < len(value) <= 1024
+            and not any(c.isspace() for c in value))
 
 
 def valid_command(command):
@@ -25,26 +34,48 @@ def valid_command(command):
         and (
             command.get("mode") == "stop"
             or (
+                command.get("mode") == "source"
+                and command.get("source") in ("camera", "test_video")
+            )
+            or (
+                command.get("mode") == "torch"
+                and type(command.get("enabled")) is bool
+            )
+            or (
+                command.get("mode") == "configure"
+                and command.get("transport") in TRANSPORT_MODES
+                and valid_destination(command.get("destination"))
+            )
+            or (
                 command.get("mode") == "bitrate"
                 and type(command.get("bitrate_kbps")) is int
                 and 1000 <= command["bitrate_kbps"] <= 8000
             )
             or (
-                command.get("mode") in (
-                    "rist_private", "rist_public", "rist_wifi", "rist_multipath", "srt_public",
-                    "srtla_wifi", "srtla_sim", "srtla_multipath",
-                )
+                command.get("mode") in TRANSPORT_MODES
                 and type(command.get("adaptive", False)) is bool
+                and type(command.get("limit_fps", True)) is bool
                 and (not command.get("adaptive", False)
                      or command.get("mode") in (
                          "rist_private", "rist_public", "rist_wifi", "rist_multipath",
                          "srtla_wifi", "srtla_sim", "srtla_multipath",
                      ))
-                and command.get("profile") in ("RELIABLE_720P30", "MAXIMUM_1080P60")
+                and command.get("profile") in (
+                    "RELIABLE_720P30", "SMOOTH_720P60", "QUALITY_1080P30", "MAXIMUM_1080P60"
+                )
                 and type(command.get("bitrate_kbps")) is int
                 and 1000 <= command["bitrate_kbps"] <= 8000
                 and type(command.get("duration_seconds")) is int
-                and 10 <= command["duration_seconds"] <= 60
+                and 10 <= command["duration_seconds"] <= 300
+                and type(command.get("offline_grace_seconds", 15)) is int
+                and 15 <= command.get("offline_grace_seconds", 15) <= 120
+                and (command.get("offline_grace_seconds", 15) == 15 or
+                     command["offline_grace_seconds"] <= command["duration_seconds"])
+                and ("destination" not in command or
+                     (valid_destination(command["destination"])
+                      and "rist_rtt_drop_ms" not in command
+                      and "srtla_latency_ms" not in command))
+                and (command["mode"] != "srt_bonded" or "destination" in command)
                 and ("rist_rtt_drop_ms" not in command or
                      (command["mode"] == "rist_multipath"
                       and type(command["rist_rtt_drop_ms"]) is int
@@ -117,28 +148,39 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("serve", "queue", "stop", "bitrate", "status"))
+    parser.add_argument("action", choices=(
+        "serve", "queue", "configure", "source", "torch", "stop", "bitrate", "status",
+    ))
     parser.add_argument("--bind", default="100.68.249.56")
     parser.add_argument("--port", type=int, default=8091)
-    parser.add_argument("--mode", choices=(
-        "rist_private", "rist_public", "rist_wifi", "rist_multipath", "srt_public",
-        "srtla_wifi", "srtla_sim", "srtla_multipath",
+    parser.add_argument("--mode", choices=TRANSPORT_MODES)
+    parser.add_argument("--profile", choices=(
+        "RELIABLE_720P30", "SMOOTH_720P60", "QUALITY_1080P30", "MAXIMUM_1080P60",
     ))
-    parser.add_argument("--profile", choices=("RELIABLE_720P30", "MAXIMUM_1080P60"))
     parser.add_argument("--bitrate-kbps", type=int, default=3500)
     parser.add_argument("--duration-seconds", type=int, default=30)
+    parser.add_argument("--offline-grace-seconds", type=int, default=15)
+    parser.add_argument("--destination")
+    parser.add_argument("--unlimited-source-fps", action="store_true")
+    parser.add_argument("--source", choices=("camera", "test_video"))
+    parser.add_argument("--torch", choices=("on", "off"))
     parser.add_argument("--adaptive", action="store_true")
     parser.add_argument("--rist-rtt-drop-ms", type=int)
     parser.add_argument("--srtla-latency-ms", type=int)
     args = parser.parse_args()
-    if args.action != "queue" and (args.rist_rtt_drop_ms is not None or args.srtla_latency_ms is not None):
-        parser.error("Transport tuning is only valid when queueing a test")
+    if args.action != "queue" and (
+        args.rist_rtt_drop_ms is not None or args.srtla_latency_ms is not None
+        or (args.destination is not None and args.action != "configure")
+        or args.offline_grace_seconds != 15
+        or args.unlimited_source_fps
+    ):
+        parser.error("Test destination, offline grace and tuning are only valid when queueing a test")
     os.umask(0o077)
     if args.action == "status":
         path = HOME / "status.json"
         print(path.read_text(encoding="utf-8") if path.exists() else "No phone status yet")
         return
-    if args.action in ("queue", "stop", "bitrate"):
+    if args.action in ("queue", "configure", "source", "torch", "stop", "bitrate"):
         status_path = HOME / "status.json"
         if not status_path.exists():
             parser.error("No active paired phone")
@@ -149,16 +191,30 @@ def main():
             parser.error("Phone status is stale")
         if args.action == "bitrate" and not status.get("wants_streaming"):
             parser.error("No active test stream")
+        if args.action in ("configure", "source") and status.get("wants_streaming"):
+            parser.error("Stop streaming before changing a destination or source")
         command = {
             "id": secrets.token_hex(8),
             "session": status["session"],
-            "mode": args.action if args.action in ("stop", "bitrate") else args.mode,
+            "mode": args.action if args.action in ("configure", "source", "torch", "stop", "bitrate") else args.mode,
             "profile": args.profile,
             "bitrate_kbps": args.bitrate_kbps,
             "duration_seconds": args.duration_seconds,
             "adaptive": args.adaptive,
             "expires_at": int(time.time()) + 60,
         }
+        if args.action == "queue":
+            command["offline_grace_seconds"] = args.offline_grace_seconds
+            command["limit_fps"] = not args.unlimited_source_fps
+            if args.destination is not None:
+                command["destination"] = args.destination
+        elif args.action == "configure":
+            command["transport"] = args.mode
+            command["destination"] = args.destination
+        elif args.action == "source":
+            command["source"] = args.source
+        elif args.action == "torch":
+            command["enabled"] = {"on": True, "off": False}.get(args.torch)
         if args.rist_rtt_drop_ms is not None:
             command["rist_rtt_drop_ms"] = args.rist_rtt_drop_ms
         if args.srtla_latency_ms is not None:

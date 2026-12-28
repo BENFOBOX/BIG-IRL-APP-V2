@@ -26,4 +26,19 @@ class RemoteTestTransportTest {
         assertNull(remoteTestEndpoint("rist_multipath", srtlaLatencyMs = 2000))
         assertNull(remoteTestEndpoint("unknown", srtlaLatencyMs = 2000))
     }
+
+    @Test
+    fun bondedModeRequiresExplicitDestinationAndSupportsOtherModes() {
+        assertEquals(TransportMode.BONDED_SRT, remoteTestTransport("srt_bonded"))
+        assertNull(remoteTestEndpoint("srt_bonded"))
+        val destination = "srt-bond://[2001:db8::1]:10010,10011/live"
+        assertEquals(destination, remoteTestEndpoint("srt_bonded", destination = destination))
+        assertEquals("srt://example.test:10020/live",
+            remoteTestEndpoint("srt_public", destination = "srt://example.test:10020/live"))
+        assertNull(remoteTestEndpoint("srt_bonded", destination = ""))
+        assertNull(remoteTestEndpoint("srt_bonded", destination = "bad destination"))
+        assertNull(remoteTestEndpoint("srt_bonded", destination = "srt://example.test:10020/live"))
+        assertNull(remoteTestEndpoint("unknown", destination = destination))
+        assertNull(remoteTestEndpoint("rist_multipath", ristRttDropMs = 1000, destination = "rist://example.test:11000"))
+    }
 }

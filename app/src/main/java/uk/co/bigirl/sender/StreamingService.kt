@@ -178,6 +178,7 @@ class StreamingService : Service(), ConnectChecker {
     private var wakeLock: PowerManager.WakeLock? = null
     private var activeSurface: SurfaceView? = null
     private var benchmarkVideoUri: Uri? = null
+    private var retainedBenchmarkVideoUri: Uri? = null
     private var retryIndex = 0
     private var retryRunnable: Runnable? = null
     private var userStopping = false
@@ -193,6 +194,15 @@ class StreamingService : Service(), ConnectChecker {
     private var wifiRequestActive = false
     private var srtlaProxy: SrtlaProxy? = null
     private var srtlaPoll: Runnable? = null
+    private var testFpsLimitOverridden = false
+    @Volatile private var encoderFpsSample: Pair<Int, Long>? = null
+
+    internal fun currentEncoderFps(): Int? {
+        val sample = encoderFpsSample ?: return null
+        return sample.first.takeIf {
+            state.wantsStreaming && SystemClock.elapsedRealtime() - sample.second <= 3_000
+        }
+    }
     private val cellularCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             mainHandler.post {
@@ -302,6 +312,7 @@ class StreamingService : Service(), ConnectChecker {
                 ::updateBondedLinkCount,
             )
         }.apply {
+            setFpsListener { fps -> encoderFpsSample = fps to SystemClock.elapsedRealtime() }
             benchmarkVideoUri?.let { uri ->
                 changeVideoSource(VideoFileSource(applicationContext, uri, loopMode = true))
                 checkNotNull(audioSource as? MicrophoneSource) {
@@ -648,6 +659,13 @@ class StreamingService : Service(), ConnectChecker {
         }
     }
 
+    internal fun setTestFpsLimit(enabled: Boolean): Boolean {
+        if (state.wantsStreaming || !state.isPrepared) return false
+        stream.forceFpsLimit(enabled)
+        testFpsLimitOverridden = !enabled
+        return true
+    }
+
     internal fun selectBenchmarkVideo(uri: Uri?): Boolean {
         if (state.wantsStreaming) {
             updateMessage("Stop streaming before changing the video source")
@@ -683,6 +701,7 @@ class StreamingService : Service(), ConnectChecker {
         }
 
         val previous = benchmarkVideoUri
+        val previouslyRetained = retainedBenchmarkVideoUri
         benchmarkVideoUri = uri
         state = state.copy(benchmarkVideo = uri != null, torchEnabled = false)
         val changed = runCatching {
@@ -706,8 +725,9 @@ class StreamingService : Service(), ConnectChecker {
             updateMessage("Video source change failed")
         }.isSuccess
 
-        val release = if (changed) previous else uri
-        if (release != null && release != benchmarkVideoUri) {
+        if (changed && uri != null) retainedBenchmarkVideoUri = uri
+        val release = if (changed && uri != null) previouslyRetained else if (!changed) uri else null
+        if (release != null && release != retainedBenchmarkVideoUri) {
             runCatching {
                 contentResolver.releasePersistableUriPermission(
                     release, Intent.FLAG_GRANT_READ_URI_PERMISSION,
@@ -718,6 +738,12 @@ class StreamingService : Service(), ConnectChecker {
             StreamDiagnostics.append(this, "video source selected | ${if (uri == null) "camera" else "test video"}")
         }
         return changed
+    }
+
+    internal fun selectRemoteVideoSource(source: String): Boolean = when (source) {
+        "camera" -> selectBenchmarkVideo(null)
+        "test_video" -> retainedBenchmarkVideoUri?.let(::selectBenchmarkVideo) ?: false
+        else -> false
     }
 
     fun selectProfile(
@@ -823,6 +849,11 @@ class StreamingService : Service(), ConnectChecker {
             if (stream.isStreaming) stream.stopStream()
         }.onFailure { error ->
             Log.w(TAG, "Could not stop previous transport", error)
+        }
+        if (testFpsLimitOverridden) {
+            runCatching { stream.forceFpsLimit(true) }
+                .onFailure { Log.w(TAG, "Could not restore the FPS limit after test", it) }
+            testFpsLimitOverridden = false
         }
         stopSrtlaProxy()
         runCatching {
@@ -993,42 +1024,7 @@ class StreamingService : Service(), ConnectChecker {
         if (state.wantsStreaming) return false
         val clean = endpoint.trim()
 
-        /*
-         * Use java.net.URI instead of the previous
-         * IPv4-only regular expression.
-         *
-         * This accepts both:
-         *
-         * srt://192.168.1.27:10000/live
-         *
-         * and:
-         *
-         * srt://[2a0e:cb01:e9:cf00:4ab0:2dff:fe2f:610e]:10000/live
-         */
-        val parsedEndpoint =
-            runCatching {
-                java.net.URI(clean)
-            }.getOrNull()
-
-        val validEndpoint = when {
-            mode == TransportMode.SINGLE_SRT ->
-                parsedEndpoint?.scheme.equals(mode.scheme, ignoreCase = true) &&
-                    !parsedEndpoint?.host.isNullOrBlank() &&
-                    (parsedEndpoint?.port ?: -1) in 1..65535 &&
-                    !parsedEndpoint?.path.isNullOrBlank() &&
-                    parsedEndpoint?.path != "/"
-            mode.isRist ->
-                parsedEndpoint?.scheme.equals(mode.scheme, ignoreCase = true) &&
-                    !parsedEndpoint?.host.isNullOrBlank() &&
-                    (parsedEndpoint?.port ?: -1) in 1..65535
-            mode == TransportMode.BONDED_SRT ->
-                BondingConfig.parseEndpoint(clean) != null
-            mode.isSrtla ->
-                SrtlaConfig.parseEndpoint(clean) != null
-            else -> false
-        }
-
-        if (!validEndpoint) {
+        if (!validTransportEndpoint(mode, clean)) {
             StreamDiagnostics.append(this, "start rejected: invalid destination | mode=${mode.name}")
             val example = when {
                 mode == TransportMode.SINGLE_SRT -> "srt://host:port/streamid"
@@ -1054,6 +1050,7 @@ class StreamingService : Service(), ConnectChecker {
 
         userStopping = false
         retryIndex = 0
+        encoderFpsSample = null
 
         if (!holdNetworksWhileStreaming(mode)) return false
 
@@ -1141,7 +1138,7 @@ class StreamingService : Service(), ConnectChecker {
 
             updateMessage(message)
 
-            Log.i(TAG, "Starting ${state.transportMode.label}: ${state.endpoint}")
+            Log.i(TAG, "Starting ${state.transportMode.label}")
             StreamDiagnostics.append(
                 this,
                 "connect begin | mode=${state.transportMode.name} | " +
@@ -1434,6 +1431,11 @@ class StreamingService : Service(), ConnectChecker {
                 error,
             )
         }
+        if (testFpsLimitOverridden) {
+            runCatching { stream.forceFpsLimit(true) }
+                .onFailure { Log.w(TAG, "Could not restore the FPS limit after test", it) }
+            testFpsLimitOverridden = false
+        }
         stopSrtlaProxy()
 
         state = state.copy(
@@ -1676,7 +1678,7 @@ class StreamingService : Service(), ConnectChecker {
         runCatching {
             stream.release()
         }
-        benchmarkVideoUri?.let { uri ->
+        retainedBenchmarkVideoUri?.let { uri ->
             runCatching {
                 contentResolver.releasePersistableUriPermission(
                     uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
