@@ -18,6 +18,11 @@ def frame_timing(lines, fps):
     non_monotonic = 0
     gaps = 0
     max_gap = 0.0
+    previous_interval = None
+    short_intervals = 0
+    interval_pairs = 0
+    short_long_pairs = 0
+    short_long_pairs_near_target = 0
     for line in lines:
         text = line.strip().split(",", 1)[0]
         if not text:
@@ -28,6 +33,7 @@ def frame_timing(lines, fps):
                 raise ValueError("Non-finite timestamp")
         except ValueError:
             missing += 1
+            previous_interval = None
             continue
         frames += 1
         if first is None:
@@ -36,8 +42,21 @@ def frame_timing(lines, fps):
             delta = timestamp - previous
             if delta <= 0:
                 non_monotonic += 1
-            elif delta > 1.5 / fps:
-                gaps += 1
+                previous_interval = None
+            else:
+                short = delta < 0.36 / fps
+                long = delta > 1.5 / fps
+                short_intervals += int(short)
+                gaps += int(long)
+                if previous_interval is not None:
+                    interval_pairs += 1
+                    prior_short = previous_interval < 0.36 / fps
+                    prior_long = previous_interval > 1.5 / fps
+                    if (short and prior_long) or (long and prior_short):
+                        short_long_pairs += 1
+                        if 1.6 / fps <= previous_interval + delta <= 2.4 / fps:
+                            short_long_pairs_near_target += 1
+                previous_interval = delta
             max_gap = max(max_gap, delta)
         previous = timestamp
     duration = previous - first if frames > 1 else 0
@@ -47,6 +66,11 @@ def frame_timing(lines, fps):
         "missing_or_invalid_timestamps": missing,
         "non_monotonic_timestamps": non_monotonic,
         "timestamp_gap_count": gaps,
+        "short_interval_count": short_intervals,
+        "short_interval_threshold_ms": round(360 / fps, 3),
+        "valid_adjacent_interval_pairs": interval_pairs,
+        "alternating_short_long_pairs": short_long_pairs,
+        "alternating_pairs_near_two_target_frames": short_long_pairs_near_target,
         "max_timestamp_gap_ms": round(max_gap * 1000, 3),
         "timestamp_duration_seconds": round(duration, 3),
         "observed_fps": round((frames - 1) / duration, 3) if duration > 0 else None,

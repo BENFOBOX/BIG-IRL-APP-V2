@@ -2,6 +2,15 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-28 — Investigate frame pacing and path handoff
+
+- Examined all six fresh recordings. In the clean RIST Wi-Fi recording, 1,266 of 1,604 adjacent timestamp-interval pairs alternated between less than 12 ms and more than 50 ms; in the SRTLA Wi-Fi recording, 1,167 of 1,533 did so. These are overlapping pairs, not lost-frame counts. Two consecutive intervals in most such pairs total close to two 30 fps frame periods. Both protocols use the same looping video source and encoder framework but different downstream paths; this pattern motivates source/encoder measurements and does not prove the cause.
+- Added short-interval and alternating-interval counts to `analyze-frame-timing.py`, including regression tests. The original source file and phone encoder timestamps have not yet been measured.
+- Found that Android `onLost` currently stops and rebuilds the entire stream even when the other bonded link remains available; network `onAvailable` can also call the full reconnect path. The home Wi-Fi debug controller intentionally stops its test after 15 seconds without contact. Neither behavior establishes seamless handoff, and changing the path lifecycle requires device-level testing.
+- The RIST receiver uses a 1,000 ms recovery setting; the isolated SRTLA tests used the SRT listener defaults without explicit `lossmaxttl` or latency. Their receive pipelines also differ. These tests are not a controlled protocol ranking; use matched recovery settings and repeated trials.
+- OpenIRL now marks the legacy receiver project as unmaintained. Its replacement Relay documents x86-64 only and RIST as a licensed plugin, so it is not a drop-in replacement for the ARM Nano. No receiver or firewall configuration was changed and no APK was built.
+- Verified the StreamBox Python suite: 31 tests ran successfully, including 3 opt-in skips. Existing receiver services remained active and experimental UDP listeners remained closed.
+
 ### 2026-12-28 — Complete RIST and SRTLA path comparison
 
 - Ran a 60-second fixed-bitrate 720p30, 3.5 Mbps test-video session for each remaining mode: RIST SIM-only, and SRTLA Wi-Fi-only, SIM-only, and Wi-Fi + SIM. Together with the preceding RIST Wi-Fi-only and multipath sessions, this covers all six requested RIST/SRTLA path combinations. Labelled the isolated files with their requested settings, not measured output quality.
