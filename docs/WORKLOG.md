@@ -2,6 +2,14 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-28 — Fresh labelled tests
+
+- At the user's request, deleted the 85 recordings listed by the deployed manager, including their associated playback caches. One stale RIST session had held a file open for over ten hours; sent its normal stop command before deleting that file. The phone's test source and recordings outside this manager were not deleted.
+- Extended the deployed manager to accept test filenames that include protocol, requested link mode, target profile, starting bitrate and fixed/adaptive mode. After checking that a test produced one completed recording, use `streambox/name-test-recording.py` with the confirmed settings to label that file. This is a manual step, not automatic metadata detection; filename targets do not establish achieved FPS or bitrate. Backed up the prior manager as `/usr/local/bin/bigirl-recordings-web.py.before-test-names-20261228`.
+- Ran separate 60-second fixed-bitrate RIST Wi-Fi + SIM and Wi-Fi-only test-video sessions, both targeting 720p30 at 3.5 Mbps. The phone reported two active RIST paths for the combined test and one for Wi-Fi. Labelled the isolated receiver files accordingly.
+- Receiver timestamp analysis measured about 27.3 fps for both recordings, with 771 and 796 gaps over 50 ms respectively. These measurements do not identify the cause of the judder or prove the achieved source frame rate. SRTLA and SIM-only were not rerun in this round.
+- Verified the guarded filename patch and renaming helper with focused tests and an isolated manager test covering listing, byte-range download, playback-cache paths and deletion. The live manager remained authenticated and listed both new files.
+
 ### 2026-12-28 — Repair recordings access and listing
 
 - Updated the app's StreamBox WebView to use the authenticated nginx recordings path, preferring the home LAN and falling back to the Tailscale address on connection errors. The monitor uses the same host order. This does not route WebView requests through the embedded Tailscale experiment.
