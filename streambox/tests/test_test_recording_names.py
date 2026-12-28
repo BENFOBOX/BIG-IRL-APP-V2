@@ -53,6 +53,23 @@ class RecordingNamesTest(unittest.TestCase):
             NAMER.name_recording(self.path, "srtla", "sim", "720p30", 3500, False)
         self.assertTrue(self.path.exists())
 
+    def test_direct_srt_recording_is_labelled_and_accepted(self):
+        path = self.path.with_name("bigirl-2026-12-28_11-44-44.ts")
+        path.write_bytes(b"recording")
+        result = NAMER.name_recording(path, "srt", "wifi", "720p30", 3500, False)
+        self.assertIn("--srt-wifi--target720p30--start3500kbps--fixed.ts", result.name)
+        self.assertIsNotNone(re.fullmatch(PATCH.NEW_TS, result.name))
+        self.assertIsNotNone(re.fullmatch(PATCH.NEW_MP4, result.stem + ".mp4"))
+        self.assertEqual(result.read_bytes(), b"recording")
+
+    def test_patches_existing_label_support_without_removing_it(self):
+        source = 'ts = r"{}"\nmp4 = r"{}"\n'.format(PATCH.PREVIOUS_TS, PATCH.PREVIOUS_MP4)
+        patched = PATCH.patch(source)
+        self.assertIn(PATCH.NEW_TS, patched)
+        self.assertIn(PATCH.NEW_MP4, patched)
+        self.assertIsNotNone(re.fullmatch(
+            PATCH.NEW_TS, "bigirl-rist-2026--rist-sim--target720p30--start3500kbps--fixed.ts"))
+
     def test_refuses_to_overwrite_an_existing_labelled_recording(self):
         target = self.path.with_name(self.path.stem +
                                      "--rist-wifi--target720p30--start3500kbps--fixed.ts")

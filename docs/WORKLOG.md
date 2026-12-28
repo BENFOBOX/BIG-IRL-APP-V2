@@ -2,6 +2,15 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-28 — Direct SRT timing checks
+
+- With the paired phone reporting a test video and Wi-Fi as its default route, ran two separate 60-second fixed-bitrate direct SRT tests, targeting 3.5 Mbps at 720p30 and 1080p60. The sender reported streaming throughout sampled intervals and stopped at its test limit. The listener accepted each session; this is not a failover test.
+- The 720p30 recording had 1,667 timestamped frames over 58.471 seconds (28.493 fps), 877 alternating short/long adjacent interval pairs out of 1,665 valid pairs, and a decoder error. The 1080p60 recording had 1,564 timestamped frames over 58.615 seconds (26.666 fps) and a decoder error. Each is one run; these receiver measurements do not identify the cause.
+- Downloaded the documented public 1080p60 reference clip again and verified its published SHA-256. It has 300 regularly timed frames across five seconds and no ffprobe errors. The paired status identifies only `test_video`, not its filename, so it has not been proven to be the exact file selected on the phone.
+- Extended the guarded recording-name patch and helper to support labelled direct SRT files. Moved the two confirmed, closed test recordings into the recordings manager under their actual test-start timestamps and requested settings; the receiver had assigned each a filename dating from when it started listening, not when the stream arrived.
+- Host-side actions: backed up the recordings manager as `/usr/local/bin/bigirl-recordings-web.py.before-srt-names-20261228`, applied the two-pattern update and restarted that service only. Verified both new files in the manager and HTTP byte-range responses; the external recordings route still requires authentication. The previously saved recordings remain present.
+- The installed remote controller cannot start native SRT redundancy. It needs a manual on-device test, and its default destination must be checked before sending traffic.
+
 ### 2026-12-28 — Investigate frame pacing and path handoff
 
 - Examined all six fresh recordings. In the clean RIST Wi-Fi recording, 1,266 of 1,604 adjacent timestamp-interval pairs alternated between less than 12 ms and more than 50 ms; in the SRTLA Wi-Fi recording, 1,167 of 1,533 did so. These are overlapping pairs, not lost-frame counts. Two consecutive intervals in most such pairs total close to two 30 fps frame periods. Both protocols use the same looping video source and encoder framework but different downstream paths; this pattern motivates source/encoder measurements and does not prove the cause.

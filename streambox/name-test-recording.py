@@ -15,14 +15,14 @@ def name_recording(path, protocol, links, profile, bitrate, adaptive):
     path = Path(path)
     if not ORIGINAL_NAME.fullmatch(path.name) or path.is_symlink() or not path.is_file():
         raise ValueError("Expected an existing, unlabelled BIG IRL recording")
-    if protocol not in ("rist", "srtla") or links not in ("wifi", "sim", "wifi-sim"):
+    if protocol not in ("rist", "srtla", "srt") or links not in ("wifi", "sim", "wifi-sim"):
         raise ValueError("Unknown protocol or link mode")
     if profile not in ("720p30", "1080p60") or not 1000 <= bitrate <= 8000:
         raise ValueError("Unknown target profile or starting bitrate")
     if protocol == "rist" and not path.name.startswith("bigirl-rist-"):
         raise ValueError("RIST tests must use a RIST receiver recording")
-    if protocol == "srtla" and path.name.startswith("bigirl-rist-"):
-        raise ValueError("SRTLA tests cannot use a RIST receiver recording")
+    if protocol in ("srtla", "srt") and path.name.startswith("bigirl-rist-"):
+        raise ValueError("SRT and SRTLA tests cannot use a RIST receiver recording")
     if os.geteuid() != 0:
         raise ValueError("Run as root to check whether the recording is open")
     check = subprocess.run(
@@ -46,7 +46,7 @@ def name_recording(path, protocol, links, profile, bitrate, adaptive):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("recording")
-    parser.add_argument("--protocol", required=True, choices=("rist", "srtla"))
+    parser.add_argument("--protocol", required=True, choices=("rist", "srtla", "srt"))
     parser.add_argument("--links", required=True, choices=("wifi", "sim", "wifi-sim"))
     parser.add_argument("--profile", required=True, choices=("720p30", "1080p60"))
     parser.add_argument("--bitrate-kbps", required=True, type=int)
