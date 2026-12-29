@@ -2,6 +2,7 @@ package uk.co.bigirl.sender
 
 import android.content.Context
 import com.pedro.common.ConnectChecker
+import java.util.concurrent.atomic.AtomicInteger
 
 internal class RistStream(
     context: Context,
@@ -15,8 +16,10 @@ internal class RistStream(
 ) : MpegTsStream(context, connectChecker, RIST_MAX_PAYLOAD_SIZE) {
 
     private val appContext = context.applicationContext
+    private val senderCreateSequence = AtomicInteger()
 
     override fun createSender(endpoint: String): TransportPacketSender {
+        val sequence = senderCreateSequence.incrementAndGet()
         val (wifiHandle, cellularHandle) = networkHandles()
         val selectedWifiHandle = wifiHandle.takeIf { pathSelection.usesWifi }
         val selectedCellularHandle = cellularHandle.takeIf { pathSelection.usesCellular }
@@ -30,7 +33,7 @@ internal class RistStream(
         )
         StreamDiagnostics.append(
             appContext,
-            "path selection | ${pathSelection.name} " +
+            "RIST sender create | sequence=$sequence | path=${pathSelection.name} " +
                 "wifi=${selectedWifiHandle ?: 0L} sim=${selectedCellularHandle ?: 0L} " +
                 "active=${activeHandle ?: 0L} " +
                 "route=${when {

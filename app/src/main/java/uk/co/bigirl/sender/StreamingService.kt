@@ -195,6 +195,7 @@ class StreamingService : Service(), ConnectChecker {
     private var srtlaProxy: SrtlaProxy? = null
     private var srtlaPoll: Runnable? = null
     private var testFpsLimitOverridden = false
+    private var connectAttempt = 0L
     @Volatile private var encoderFpsSample: Pair<Int, Long>? = null
 
     internal fun currentEncoderFps(): Int? {
@@ -208,18 +209,37 @@ class StreamingService : Service(), ConnectChecker {
             mainHandler.post {
                 val previous = cellularNetwork
                 cellularNetwork = network
-                StreamDiagnostics.append(this@StreamingService, "cellular network available | handle=${network.networkHandle}")
+                val mode = state.transportMode
+                StreamDiagnostics.append(
+                    this@StreamingService,
+                    "cellular onAvailable | previous=${previous?.networkHandle ?: 0L} " +
+                        "current=${network.networkHandle} | mode=${mode.name} " +
+                        "wants=${state.wantsStreaming} streaming=${stream.isStreaming} " +
+                        "reconnecting=${state.isReconnecting}",
+                )
                 if (
-                    state.transportMode != TransportMode.SINGLE_SRT &&
-                    !state.transportMode.usesCellularPath
-                ) return@post
-                if (!state.wantsStreaming) return@post
-                if (ignoreRepeatedRistAvailability(
-                        state.transportMode, previous?.networkHandle, network.networkHandle,
-                        stream.isStreaming, state.isReconnecting,
-                    )
-                ) return@post
-                connectNow()
+                    mode != TransportMode.SINGLE_SRT && !mode.usesCellularPath
+                ) {
+                    StreamDiagnostics.append(this@StreamingService, "cellular onAvailable ignored | path not selected")
+                    return@post
+                }
+                if (!state.wantsStreaming) {
+                    StreamDiagnostics.append(this@StreamingService, "cellular onAvailable ignored | no active attempt")
+                    return@post
+                }
+                val ignored = ignoreRepeatedRistAvailability(
+                    mode,
+                    previous?.networkHandle,
+                    network.networkHandle,
+                    stream.isStreaming,
+                    state.isReconnecting,
+                )
+                StreamDiagnostics.append(
+                    this@StreamingService,
+                    "cellular onAvailable decision | ${if (ignored) "ignore repeated handle" else "connect"}",
+                )
+                if (ignored) return@post
+                connectNow("cellular onAvailable")
             }
         }
 
@@ -233,9 +253,13 @@ class StreamingService : Service(), ConnectChecker {
 
         override fun onLost(network: Network) {
             mainHandler.post {
-                if (cellularNetwork != network) return@post
+                val isCurrent = cellularNetwork == network
+                StreamDiagnostics.append(
+                    this@StreamingService,
+                    "cellular onLost | handle=${network.networkHandle} current=$isCurrent",
+                )
+                if (!isCurrent) return@post
                 cellularNetwork = null
-                StreamDiagnostics.append(this@StreamingService, "cellular network lost | handle=${network.networkHandle}")
                 if (
                     state.wantsStreaming &&
                     (state.transportMode == TransportMode.SINGLE_SRT ||
@@ -252,23 +276,48 @@ class StreamingService : Service(), ConnectChecker {
             mainHandler.post {
                 val previous = wifiNetwork
                 wifiNetwork = network
-                StreamDiagnostics.append(this@StreamingService, "Wi-Fi network available | handle=${network.networkHandle}")
-                if (state.wantsStreaming && state.transportMode.usesWifiPath) {
-                    if (ignoreRepeatedRistAvailability(
-                            state.transportMode, previous?.networkHandle, network.networkHandle,
-                            stream.isStreaming, state.isReconnecting,
-                        )
-                    ) return@post
-                    connectNow()
+                val mode = state.transportMode
+                StreamDiagnostics.append(
+                    this@StreamingService,
+                    "Wi-Fi onAvailable | previous=${previous?.networkHandle ?: 0L} " +
+                        "current=${network.networkHandle} | mode=${mode.name} " +
+                        "wants=${state.wantsStreaming} streaming=${stream.isStreaming} " +
+                        "reconnecting=${state.isReconnecting}",
+                )
+                if (!mode.usesWifiPath) {
+                    StreamDiagnostics.append(this@StreamingService, "Wi-Fi onAvailable ignored | path not selected")
+                    return@post
+                }
+                if (!state.wantsStreaming) {
+                    StreamDiagnostics.append(this@StreamingService, "Wi-Fi onAvailable ignored | no active attempt")
+                    return@post
+                }
+                val ignored = ignoreRepeatedRistAvailability(
+                    mode,
+                    previous?.networkHandle,
+                    network.networkHandle,
+                    stream.isStreaming,
+                    state.isReconnecting,
+                )
+                StreamDiagnostics.append(
+                    this@StreamingService,
+                    "Wi-Fi onAvailable decision | ${if (ignored) "ignore repeated handle" else "connect"}",
+                )
+                if (!ignored) {
+                    connectNow("Wi-Fi onAvailable")
                 }
             }
         }
 
         override fun onLost(network: Network) {
             mainHandler.post {
-                if (wifiNetwork != network) return@post
+                val isCurrent = wifiNetwork == network
+                StreamDiagnostics.append(
+                    this@StreamingService,
+                    "Wi-Fi onLost | handle=${network.networkHandle} current=$isCurrent",
+                )
+                if (!isCurrent) return@post
                 wifiNetwork = null
-                StreamDiagnostics.append(this@StreamingService, "Wi-Fi network lost | handle=${network.networkHandle}")
                 if (state.wantsStreaming && state.transportMode.usesWifiPath) {
                     reconnectForNetworkChange("Wi-Fi lost")
                 }
@@ -432,6 +481,13 @@ class StreamingService : Service(), ConnectChecker {
     }
 
     private fun reconnectForNetworkChange(reason: String) {
+        StreamDiagnostics.append(
+            this,
+            "network reconnect requested | reason=$reason | mode=${state.transportMode.name} " +
+                "wifi=${wifiNetwork?.networkHandle ?: 0L} sim=${cellularNetwork?.networkHandle ?: 0L} " +
+                "streaming=${stream.isStreaming}",
+            durable = true,
+        )
         runCatching {
             if (stream.isStreaming) stream.stopStream()
         }.onFailure { error ->
@@ -451,7 +507,7 @@ class StreamingService : Service(), ConnectChecker {
             srtlaLinksTotal = 0,
         )
         if (hasRequiredNetworks(state.transportMode)) {
-            connectNow()
+            connectNow("network change: $reason")
         } else {
             updateMessage("$reason; waiting for a usable network path")
         }
@@ -1092,22 +1148,35 @@ class StreamingService : Service(), ConnectChecker {
         )
         StreamDiagnostics.markAttempt(this, active = true, mode = mode, endpoint = clean)
 
-        val started = connectNow()
+        val started = connectNow("transport start requested")
         return started
     }
 
-    private fun connectNow(): Boolean {
+    private fun connectNow(reason: String): Boolean {
         if (
             !state.wantsStreaming ||
             state.endpoint.isBlank()
         ) {
+            StreamDiagnostics.append(
+                this,
+                "connectNow skipped | reason=$reason | wants=${state.wantsStreaming} " +
+                    "endpointPresent=${state.endpoint.isNotBlank()}",
+            )
             return false
         }
+        val attempt = ++connectAttempt
+        StreamDiagnostics.append(
+            this,
+            "connectNow | attempt=$attempt | reason=$reason | mode=${state.transportMode.name} " +
+                "wifi=${wifiNetwork?.networkHandle ?: 0L} sim=${cellularNetwork?.networkHandle ?: 0L} " +
+                "streaming=${stream.isStreaming} reconnecting=${state.isReconnecting}",
+            durable = true,
+        )
 
         if (!hasRequiredNetworks(state.transportMode)) {
             StreamDiagnostics.append(
                 this,
-                "waiting for required network | mode=${state.transportMode.name} | " +
+                "waiting for required network | attempt=$attempt | mode=${state.transportMode.name} | " +
                     "wifi=${wifiNetwork?.networkHandle ?: 0L} | sim=${cellularNetwork?.networkHandle ?: 0L}",
             )
             state = state.copy(
@@ -1132,6 +1201,11 @@ class StreamingService : Service(), ConnectChecker {
 
         return try {
             if (stream.isStreaming) {
+                StreamDiagnostics.append(
+                    this,
+                    "connectNow stopping active transport | attempt=$attempt | reason=$reason",
+                    durable = true,
+                )
                 stream.stopStream()
             }
             stopSrtlaProxy()
@@ -1153,7 +1227,7 @@ class StreamingService : Service(), ConnectChecker {
             Log.i(TAG, "Starting ${state.transportMode.label}")
             StreamDiagnostics.append(
                 this,
-                "connect begin | mode=${state.transportMode.name} | " +
+                "connect begin | attempt=$attempt | reason=$reason | mode=${state.transportMode.name} | " +
                     "wifi=${wifiNetwork?.networkHandle ?: 0L} | sim=${cellularNetwork?.networkHandle ?: 0L}",
                 durable = true,
             )
@@ -1350,7 +1424,7 @@ class StreamingService : Service(), ConnectChecker {
                     RETRY_DELAYS_MS.lastIndex,
                 )
 
-            connectNow()
+            connectNow("retry timer")
         }.also { runnable ->
             mainHandler.postDelayed(
                 runnable,

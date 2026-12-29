@@ -12,6 +12,7 @@ on:
           - app
           - diagnostic
           - diagnostic-startup
+          - diagnostic-lifecycle
           - test-only
           - receiver
           - sender
@@ -22,7 +23,7 @@ permissions:
 
 jobs:
   build:
-    if: github.event_name != 'workflow_dispatch' || inputs.target == 'app' || inputs.target == 'diagnostic' || inputs.target == 'diagnostic-startup' || inputs.target == 'test-only'
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'app' || inputs.target == 'diagnostic' || inputs.target == 'diagnostic-startup' || inputs.target == 'diagnostic-lifecycle' || inputs.target == 'test-only'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
 
@@ -110,7 +111,7 @@ jobs:
           :app:testDebugUnitTest --stacktrace
 
       - name: Test and build debug APK
-        if: github.event_name != 'workflow_dispatch' || inputs.target == 'app' || inputs.target == 'diagnostic' || inputs.target == 'diagnostic-startup'
+        if: github.event_name != 'workflow_dispatch' || inputs.target == 'app' || inputs.target == 'diagnostic' || inputs.target == 'diagnostic-startup' || inputs.target == 'diagnostic-lifecycle'
         env:
           BIGIRL_DEBUG_STORE_PASSWORD: ${{ secrets.BIGIRL_DEBUG_STORE_PASSWORD }}
           BIGIRL_DEBUG_KEY_ALIAS: ${{ secrets.BIGIRL_DEBUG_KEY_ALIAS }}
@@ -119,8 +120,9 @@ jobs:
           gradle --no-daemon --max-workers=2 -I android17.init.gradle
           -Pandroid.builtInKotlin=false -Pandroid.newDsl=false
           -Pandroid.sourceset.disallowProvider=false -PenableDebugTailnet=true
-          -PdiagnosticInstall=${{ inputs.target == 'diagnostic' || inputs.target == 'diagnostic-startup' }}
+          -PdiagnosticInstall=${{ inputs.target == 'diagnostic' || inputs.target == 'diagnostic-startup' || inputs.target == 'diagnostic-lifecycle' }}
           -PstartupDiagnosticInstall=${{ inputs.target == 'diagnostic-startup' }}
+          -PlifecycleDiagnosticInstall=${{ inputs.target == 'diagnostic-lifecycle' }}
           :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
       - name: Verify diagnostic package identity
@@ -139,6 +141,14 @@ jobs:
           echo "$BADGING" | grep -F "package: name='uk.co.bigirl.sender.diagnostic.startup'"
           echo "$BADGING" | grep -F "application-label:'BIG IRL Startup Test'"
 
+      - name: Verify lifecycle diagnostic package identity
+        if: github.event_name == 'workflow_dispatch' && inputs.target == 'diagnostic-lifecycle'
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          BADGING="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK")"
+          echo "$BADGING" | grep -F "package: name='uk.co.bigirl.sender.diagnostic.lifecycle'"
+          echo "$BADGING" | grep -F "application-label:'BIG IRL Lifecycle Test'"
+
       - name: Remove temporary debug signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/bigirl-debug.keystore"
@@ -152,10 +162,10 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload debug APK
-        if: success() && (github.event_name != 'workflow_dispatch' || inputs.target == 'app' || inputs.target == 'diagnostic' || inputs.target == 'diagnostic-startup')
+        if: success() && (github.event_name != 'workflow_dispatch' || inputs.target == 'app' || inputs.target == 'diagnostic' || inputs.target == 'diagnostic-startup' || inputs.target == 'diagnostic-lifecycle')
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.target == 'diagnostic-startup' && 'BIG-IRL-APP-V2-startup-diagnostic-apk' || inputs.target == 'diagnostic' && 'BIG-IRL-APP-V2-diagnostic-apk' || 'BIG-IRL-APP-V2-debug-apk' }}
+          name: ${{ inputs.target == 'diagnostic-lifecycle' && 'BIG-IRL-APP-V2-lifecycle-diagnostic-apk' || inputs.target == 'diagnostic-startup' && 'BIG-IRL-APP-V2-startup-diagnostic-apk' || inputs.target == 'diagnostic' && 'BIG-IRL-APP-V2-diagnostic-apk' || 'BIG-IRL-APP-V2-debug-apk' }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 

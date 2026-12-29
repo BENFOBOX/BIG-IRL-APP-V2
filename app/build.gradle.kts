@@ -28,8 +28,16 @@ val diagnosticInstall = providers.gradleProperty("diagnosticInstall")
     .map(String::toBoolean).getOrElse(false)
 val startupDiagnosticInstall = providers.gradleProperty("startupDiagnosticInstall")
     .map(String::toBoolean).getOrElse(false)
+val lifecycleDiagnosticInstall = providers.gradleProperty("lifecycleDiagnosticInstall")
+    .map(String::toBoolean).getOrElse(false)
 require(!startupDiagnosticInstall || diagnosticInstall) {
     "The startup diagnostic requires the diagnostic install option"
+}
+require(!lifecycleDiagnosticInstall || diagnosticInstall) {
+    "The lifecycle diagnostic requires the diagnostic install option"
+}
+require(!(startupDiagnosticInstall && lifecycleDiagnosticInstall)) {
+    "Choose only one diagnostic install variant"
 }
 val debugSigningValues = listOf(
     "BIGIRL_DEBUG_KEYSTORE_PATH",
@@ -116,9 +124,17 @@ android {
 
     buildTypes.getByName("debug") {
         if (diagnosticInstall) {
-            applicationIdSuffix = if (startupDiagnosticInstall) ".diagnostic.startup" else ".diagnostic"
+            applicationIdSuffix = when {
+                startupDiagnosticInstall -> ".diagnostic.startup"
+                lifecycleDiagnosticInstall -> ".diagnostic.lifecycle"
+                else -> ".diagnostic"
+            }
             manifestPlaceholders["appLabel"] =
-                if (startupDiagnosticInstall) "BIG IRL Startup Test" else "BIG IRL Diagnostics"
+                when {
+                    startupDiagnosticInstall -> "BIG IRL Startup Test"
+                    lifecycleDiagnosticInstall -> "BIG IRL Lifecycle Test"
+                    else -> "BIG IRL Diagnostics"
+                }
         }
     }
 

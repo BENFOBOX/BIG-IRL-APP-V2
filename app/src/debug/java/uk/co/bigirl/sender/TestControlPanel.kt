@@ -230,6 +230,7 @@ internal class RemoteTestController(private val service: StreamingService) {
         var testEnd = 0L
         var commandId = ""
         val session = UUID.randomUUID().toString()
+        StreamDiagnostics.append(service, "remote control session started | id=$session", durable = true)
         val watchdog = scope.launch {
             while (enabled && generation == currentGeneration) {
                 val now = SystemClock.elapsedRealtime()
@@ -237,6 +238,12 @@ internal class RemoteTestController(private val service: StreamingService) {
                         now, testEnd, lastContact, offlineGraceMs,
                     )
                 ) {
+                    StreamDiagnostics.append(
+                        service,
+                        "remote test stopped | session=$session | " +
+                            if (now >= testEnd) "reason=time limit" else "reason=controller contact timeout",
+                        durable = true,
+                    )
                     service.stopStream()
                     ownsStream = false
                     status = if (now >= testEnd) {
@@ -308,6 +315,7 @@ internal class RemoteTestController(private val service: StreamingService) {
                     .put("wifi_available", network.wifiAvailable)
                     .put("cellular_available", network.cellularAvailable)
                     .put("message", state.message)
+                    .put("app_events", StreamDiagnostics.recentEvents(service, 4_000))
                     .put("rist_trace", if (state.transportMode.isRist) {
                         runCatching { RistNative.diagnosticNative().orEmpty().takeLast(5000) }
                             .getOrDefault("")
@@ -334,6 +342,11 @@ internal class RemoteTestController(private val service: StreamingService) {
                             expiration > System.currentTimeMillis() / 1000 &&
                             expiration <= System.currentTimeMillis() / 1000 + 120
                         ) {
+                            StreamDiagnostics.append(
+                                service,
+                                "remote test command | session=$session | command=$id | mode=$mode",
+                                durable = true,
+                            )
                             commandId = id
                             if (mode == "stop") {
                                 if (service.currentState().wantsStreaming) service.stopStream()

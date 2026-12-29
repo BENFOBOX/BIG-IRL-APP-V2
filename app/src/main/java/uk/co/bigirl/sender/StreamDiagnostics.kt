@@ -98,6 +98,14 @@ internal object StreamDiagnostics {
         }
     }
 
+    fun recentEvents(context: Context, maxChars: Int): String = synchronized(lock) {
+        context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_EVENTS, "")
+            .orEmpty()
+            .takeLast(maxChars)
+    }
+
     fun markAttempt(
         context: Context,
         active: Boolean,
@@ -222,7 +230,7 @@ internal object StreamDiagnostics {
     }
 
     private fun eventLine(message: String): String =
-        "${clock.format(Date())} | $message"
+        "${clock.format(Date())} | uptime=${SystemClock.elapsedRealtime()}ms | $message"
 
     private fun sanitize(value: String): String =
         endpointPattern.replace(value) { match ->
