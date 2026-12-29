@@ -26,6 +26,11 @@ val enableDebugTailnet = providers.gradleProperty("enableDebugTailnet")
     .map(String::toBoolean).getOrElse(false)
 val diagnosticInstall = providers.gradleProperty("diagnosticInstall")
     .map(String::toBoolean).getOrElse(false)
+val startupDiagnosticInstall = providers.gradleProperty("startupDiagnosticInstall")
+    .map(String::toBoolean).getOrElse(false)
+require(!startupDiagnosticInstall || diagnosticInstall) {
+    "The startup diagnostic requires the diagnostic install option"
+}
 val debugSigningValues = listOf(
     "BIGIRL_DEBUG_KEYSTORE_PATH",
     "BIGIRL_DEBUG_STORE_PASSWORD",
@@ -111,8 +116,9 @@ android {
 
     buildTypes.getByName("debug") {
         if (diagnosticInstall) {
-            applicationIdSuffix = ".diagnostic"
-            manifestPlaceholders["appLabel"] = "BIG IRL Diagnostics"
+            applicationIdSuffix = if (startupDiagnosticInstall) ".diagnostic.startup" else ".diagnostic"
+            manifestPlaceholders["appLabel"] =
+                if (startupDiagnosticInstall) "BIG IRL Startup Test" else "BIG IRL Diagnostics"
         }
     }
 
