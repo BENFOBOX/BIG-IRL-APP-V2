@@ -2,6 +2,13 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-29 — Camera SIM and RIST multipath tests
+
+- Ran separate 60-second RIST camera tests at target 1080p60 and 8 Mbps with the standard FPS limiter. The SIM-only sender samples were 60–61 encoder FPS and reported one cellular path. The recording contained 3,480 timestamped frames over 58.058 seconds (59.922 FPS), six gaps over 25 ms, no gaps under 6 ms and no ffprobe-reported decode errors.
+- In the Wi-Fi + SIM run, the sender initially reported one path and 20 FPS, then reported two paths and 59–61 FPS in subsequent samples. Both paths showed traffic. The recording contained 3,392 timestamped frames and no ffprobe-reported decode errors, but two backward timestamp jumps occurred near the beginning, including a 2.376-second jump. Because timestamps were non-monotonic, dividing the frame count by the first-to-last timestamp span does not give a meaningful overall FPS.
+- The receiver's final cumulative report for the multipath flow stated 41,227 received, 6,962 recovered and zero lost. Sender status samples reported zero retransmitted packets; these different counters are not interchangeable. No path was deliberately removed or restored, so seamless handoff was not tested.
+- Host-side actions: the new camera recordings were labelled with their target settings. The paired phone stopped streaming and its session became stale. The native SRT redundancy and SRTLA tests remain pending; no receiver or firewall configuration changed.
+
 ### 2026-12-29 — Camera versus test-video comparison
 
 - The user observed that the selected test video looked juddery in the phone preview, before receiver playback. The exact selected file has not been verified against the reference clip.
