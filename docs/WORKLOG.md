@@ -2,6 +2,12 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-29 — RIST startup callback investigation
+
+- The previous multipath run produced four distinct RIST flow IDs and sender names in roughly four seconds; the final flow gained both peers. The recorder was armed once and wrote one file. This is consistent with repeated sender creation and overlapping startup output, but does not prove which phone events caused the two backward timestamp jumps.
+- The app reconnects on every relevant `onAvailable`, and `connectNow` stops a running stream before starting again. In RIST multipath only, ignore a repeated availability callback for the same network handle when the sender is already started and not reconnecting. First availability, changed handles, retries, loss handling and other transports retain their previous behavior. Newly added paths still restart the sender; seamless handoff is not implemented.
+- GitHub Actions test-only run 52585911203 passed Android compilation and unit tests without assembling or uploading an APK. The old diagnostic app is still installed, so the change has not been tested on the phone and its effect on the observed four flows is unknown.
+
 ### 2026-12-29 — Camera SIM and RIST multipath tests
 
 - Ran separate 60-second RIST camera tests at target 1080p60 and 8 Mbps with the standard FPS limiter. The SIM-only sender samples were 60–61 encoder FPS and reported one cellular path. The recording contained 3,480 timestamped frames over 58.058 seconds (59.922 FPS), six gaps over 25 ms, no gaps under 6 ms and no ffprobe-reported decode errors.
