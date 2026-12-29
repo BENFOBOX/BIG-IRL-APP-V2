@@ -2,6 +2,13 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-29 — Camera versus test-video comparison
+
+- The user observed that the selected test video looked juddery in the phone preview, before receiver playback. The exact selected file has not been verified against the reference clip.
+- Ran consecutive 60-second RIST Wi-Fi tests with the same 1080p60 profile, 8 Mbps target and normal FPS limiter. Camera encoder samples were 59–63 FPS; its receiver recording had 3,507 timestamped frames over 58.646 seconds (59.782 FPS), four gaps over 25 ms, no gaps under 6 ms and no ffprobe-reported decode errors. The test-video encoder samples were 28–34 FPS; its recording had 1,717 timestamped frames over 58.805 seconds (29.181 FPS), 928 gaps over 25 ms, 45 gaps under 6 ms and ffprobe-reported decode errors.
+- Both tests reported one RIST path and zero retransmissions at sampled intervals. These single runs strongly implicate the selected file or phone-side file playback path, but do not distinguish between them or establish that camera streaming is always smooth under other conditions.
+- Host-side actions: the new camera and test-video files were labelled with their target settings. The camera recording started at 18:06:20 and the test-video recording at 18:08:50; the existing recordings-manager filename format cannot include the source. The phone was returned to the test-video source and stopped streaming. No receiver configuration or APK was changed.
+
 ### 2026-12-29 — Paired 1080p60 pacing diagnosis
 
 - The paired diagnostic app used the selected test video and a 60-second `MAXIMUM_1080P60` profile. A Wi-Fi RIST run with the test controller's default `forceFpsLimit(true)` reported 29–34 encoder FPS and 31.329 receiver-timestamp FPS over 58.891 seconds, with no ffprobe errors.
