@@ -2,8 +2,6 @@ package uk.co.bigirl.sender
 
 import android.content.Context
 import android.media.MediaCodec
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import com.pedro.common.AudioCodec
@@ -30,18 +28,22 @@ internal abstract class MpegTsStream(
 
     private val client = UnsupportedTransportStreamClient()
     private val muxer = MpegTsMuxer(::sendTransportPacket, maxPacketSize)
-    private val bitrateHandler = Handler(Looper.getMainLooper())
+    private val sessionGate = TransportSessionGate()
 
     @Volatile
-    private var sender: TransportPacketSender? = null
-    @Volatile
-    private var connectionReported = false
-    @Volatile
-    private var failureReported = false
+    private var sender: ActiveSender? = null
     private var bytesSinceBitrateUpdate = 0L
     private var bitrateWindowStartMs = SystemClock.elapsedRealtime()
 
-    protected abstract fun createSender(endpoint: String): TransportPacketSender
+    private data class ActiveSender(
+        val session: TransportSessionGate.Session,
+        val sender: TransportPacketSender,
+    )
+
+    protected abstract fun createSender(
+        endpoint: String,
+        session: TransportSessionGate.Session,
+    ): TransportPacketSender
 
     override fun getStreamClient(): StreamBaseClient = client
 
@@ -58,20 +60,27 @@ internal abstract class MpegTsStream(
     }
 
     override fun startStreamImp(endPoint: String) {
-        connectionReported = false
-        failureReported = false
+        val session = sessionGate.begin()
         bytesSinceBitrateUpdate = 0
         bitrateWindowStartMs = SystemClock.elapsedRealtime()
         connectChecker.onConnectionStarted(endPoint)
-        sender = createSender(endPoint)
-        muxer.start()
+        try {
+            sender = ActiveSender(session, createSender(endPoint, session))
+            muxer.start()
+        } catch (error: Throwable) {
+            sessionGate.end()
+            val failedSender = sender
+            sender = null
+            runCatching { failedSender?.sender?.close() }
+            throw error
+        }
     }
 
     override fun stopStreamImp() {
-        sender?.close()
+        sessionGate.end()
+        val previous = sender
         sender = null
-        connectionReported = false
-        failureReported = false
+        previous?.sender?.close()
     }
 
     override fun onVideoInfoImp(sps: ByteBuffer, pps: ByteBuffer?, vps: ByteBuffer?) {
@@ -80,41 +89,49 @@ internal abstract class MpegTsStream(
     }
 
     override fun getVideoDataImp(videoBuffer: ByteBuffer, info: MediaCodec.BufferInfo) {
-        if (sender == null || failureReported) return
+        val active = sender ?: return
+        if (!sessionGate.canSend(active.session)) return
         muxer.sendVideo(videoBuffer, info.toMediaFrameInfo())
     }
 
     override fun getAudioDataImp(audioBuffer: ByteBuffer, info: MediaCodec.BufferInfo) {
-        if (sender == null || failureReported) return
+        val active = sender ?: return
+        if (!sessionGate.canSend(active.session)) return
         muxer.sendAudio(audioBuffer, info.toMediaFrameInfo())
     }
 
     protected fun onNativeConnectionStatus(
+        session: TransportSessionGate.Session,
         connected: Boolean,
         failureReason: String,
+        updateLinks: () -> Unit,
     ) {
-        if (connected) {
-            if (!connectionReported && !failureReported) {
-                connectionReported = true
-                onMainThreadHandler { connectChecker.onConnectionSuccess() }
-            }
-        } else if (!failureReported) {
-            failureReported = true
-            onMainThreadHandler {
+        onMainThreadHandler {
+            if (!sessionGate.isCurrent(session)) return@onMainThreadHandler
+            updateLinks()
+            if (connected) {
+                if (sessionGate.markConnected(session)) connectChecker.onConnectionSuccess()
+            } else if (sessionGate.markFailed(session)) {
                 connectChecker.onConnectionFailed(failureReason)
             }
         }
     }
 
+    protected fun onCurrentSession(session: TransportSessionGate.Session, action: () -> Unit) {
+        onMainThreadHandler {
+            if (sessionGate.isCurrent(session)) action()
+        }
+    }
+
     private fun sendTransportPacket(packet: ByteArray) {
         val activeSender = sender ?: return
+        if (!sessionGate.canSend(activeSender.session)) return
         try {
-            activeSender.send(packet)
+            activeSender.sender.send(packet)
         } catch (error: RuntimeException) {
-            if (!failureReported) {
-                failureReported = true
+            if (sessionGate.markFailed(activeSender.session)) {
                 Log.e("BIG_IRL_TRANSPORT", "Native transport send failed", error)
-                onMainThreadHandler {
+                onCurrentSession(activeSender.session) {
                     connectChecker.onConnectionFailed(
                         error.message ?: error.javaClass.simpleName,
                     )
@@ -124,17 +141,17 @@ internal abstract class MpegTsStream(
         }
 
         bytesSinceBitrateUpdate += packet.size
-        reportBitrateIfDue()
+        reportBitrateIfDue(activeSender.session)
     }
 
-    private fun reportBitrateIfDue() {
+    private fun reportBitrateIfDue(session: TransportSessionGate.Session) {
         val now = SystemClock.elapsedRealtime()
         val elapsed = now - bitrateWindowStartMs
         if (elapsed < BITRATE_UPDATE_INTERVAL_MS) return
         val bitrate = bytesSinceBitrateUpdate * BITS_PER_BYTE * 1_000L / elapsed
         bytesSinceBitrateUpdate = 0
         bitrateWindowStartMs = now
-        onMainThreadHandler { connectChecker.onNewBitrate(bitrate) }
+        onCurrentSession(session) { connectChecker.onNewBitrate(bitrate) }
     }
 
     private class UnsupportedTransportStreamClient : StreamBaseClient() {

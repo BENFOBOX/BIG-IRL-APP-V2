@@ -2,6 +2,14 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-29 — RIST lifecycle startup trace
+
+- Installed the lifecycle diagnostic and ran one 60-second camera RIST Wi-Fi + SIM test, targeting 1080p60 at 8 Mbps with the standard FPS limiter. The sender initially reported one link and 24 encoder FPS; subsequent samples reported two links, nonzero traffic on both paths and 59–62 encoder FPS.
+- The receiver logged five distinct RIST flows between 20:27:19 and 20:27:23, the final two with both peers. The retained phone trace begins partway through startup: at 20:27:22.548 cellular became available with no prior handle, and `connectNow` deliberately stopped the active sender. At 20:27:22.945 it began creating a two-path sender. At 20:27:23.103 a `RIST sender is closed` failure caused a zero-delay retry, and at 20:27:23.130 that retry stopped the new active transport and started another sender. The phone and receiver wall clocks were not independently synchronized, so exact cross-device timing is approximate; the phone trace itself establishes this sequence.
+- `MpegTsStream` can retain a sender reference while `stopStreamImp` closes that sender, and reports a send exception through a posted connection-failure callback. This is a plausible shutdown/send race and stale failure causing an unnecessary retry, not yet proven to be the source of the observed exception. First availability of a new cellular handle intentionally restarts the sender under current behavior. No path was deliberately removed or restored.
+- The recording had 3,359 timestamped frames, one backward jump of approximately 2.390 seconds at frame 143, four gaps over 25 ms and no ffprobe-reported decode errors. The non-monotonic timestamps make an overall frame rate calculated from the first-to-last timestamp span misleading. Sampled per-path rates were nonzero but do not establish the requested video bitrate was achieved.
+- Host-side actions: the temporary authenticated controller was used for the test; the finished recording was labelled with its target settings. GitHub Actions run 52598161599 passed Android unit tests and compilation; run 52600180021 passed tests, built and verified the separate lifecycle diagnostic APK. No seamless handoff or startup fix is claimed.
+
 ### 2026-12-29 — RIST startup callback investigation
 
 - The previous multipath run produced four distinct RIST flow IDs and sender names in roughly four seconds; the final flow gained both peers. The recorder was armed once and wrote one file. This is consistent with repeated sender creation and overlapping startup output, but does not prove which phone events caused the two backward timestamp jumps.

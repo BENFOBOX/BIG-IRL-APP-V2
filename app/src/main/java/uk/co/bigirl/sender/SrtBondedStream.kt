@@ -10,7 +10,10 @@ internal class SrtBondedStream(
     private val onLinksChanged: (Int) -> Unit,
 ) : MpegTsStream(context, connectChecker) {
 
-    override fun createSender(endpoint: String): TransportPacketSender {
+    override fun createSender(
+        endpoint: String,
+        session: TransportSessionGate.Session,
+    ): TransportPacketSender {
         val config = BondingConfig.parseEndpoint(endpoint)
             ?: throw IllegalArgumentException("Invalid bonded SRT destinations")
         val (wifiHandle, cellularHandle) = networkHandles()
@@ -19,11 +22,11 @@ internal class SrtBondedStream(
             wifiHandle ?: throw IllegalStateException("Wi-Fi network is unavailable"),
             cellularHandle ?: throw IllegalStateException("Cellular network is unavailable"),
         ) { connectedLinks ->
-            onLinksChanged(connectedLinks)
             onNativeConnectionStatus(
+                session,
                 connectedLinks > 0,
                 "Bonded SRT has no connected network links",
-            )
+            ) { onLinksChanged(connectedLinks) }
         }
     }
 }

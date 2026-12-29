@@ -18,7 +18,10 @@ internal class RistStream(
     private val appContext = context.applicationContext
     private val senderCreateSequence = AtomicInteger()
 
-    override fun createSender(endpoint: String): TransportPacketSender {
+    override fun createSender(
+        endpoint: String,
+        session: TransportSessionGate.Session,
+    ): TransportPacketSender {
         val sequence = senderCreateSequence.incrementAndGet()
         val (wifiHandle, cellularHandle) = networkHandles()
         val selectedWifiHandle = wifiHandle.takeIf { pathSelection.usesWifi }
@@ -61,6 +64,7 @@ internal class RistStream(
             selectedWifiHandle,
             selectedCellularHandle ?: 0L,
             useActiveDefaultNetwork,
+            session,
         )
     }
 
@@ -69,18 +73,19 @@ internal class RistStream(
         wifiHandle: Long?,
         cellularHandle: Long,
         useActiveDefaultNetwork: Boolean,
+        session: TransportSessionGate.Session,
     ): RistSender =
         RistSender(
             endpoint,
             wifiHandle,
             cellularHandle,
             useActiveDefaultNetwork,
-            onStats,
+            { stats -> onCurrentSession(session) { onStats(stats) } },
         ) { connectedMask ->
-            onLinkMaskChanged(connectedMask)
             onNativeConnectionStatus(
+                session,
                 connectedMask > 0,
                 "RIST receiver connection timed out",
-            )
+            ) { onLinkMaskChanged(connectedMask) }
         }
 }
