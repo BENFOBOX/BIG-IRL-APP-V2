@@ -206,6 +206,7 @@ class StreamingService : Service(), ConnectChecker {
     private val cellularCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             mainHandler.post {
+                val previous = cellularNetwork
                 cellularNetwork = network
                 StreamDiagnostics.append(this@StreamingService, "cellular network available | handle=${network.networkHandle}")
                 if (
@@ -213,6 +214,11 @@ class StreamingService : Service(), ConnectChecker {
                     !state.transportMode.usesCellularPath
                 ) return@post
                 if (!state.wantsStreaming) return@post
+                if (ignoreRepeatedRistAvailability(
+                        state.transportMode, previous?.networkHandle, network.networkHandle,
+                        stream.isStreaming, state.isReconnecting,
+                    )
+                ) return@post
                 connectNow()
             }
         }
@@ -244,9 +250,15 @@ class StreamingService : Service(), ConnectChecker {
     private val wifiCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             mainHandler.post {
+                val previous = wifiNetwork
                 wifiNetwork = network
                 StreamDiagnostics.append(this@StreamingService, "Wi-Fi network available | handle=${network.networkHandle}")
                 if (state.wantsStreaming && state.transportMode.usesWifiPath) {
+                    if (ignoreRepeatedRistAvailability(
+                            state.transportMode, previous?.networkHandle, network.networkHandle,
+                            stream.isStreaming, state.isReconnecting,
+                        )
+                    ) return@post
                     connectNow()
                 }
             }

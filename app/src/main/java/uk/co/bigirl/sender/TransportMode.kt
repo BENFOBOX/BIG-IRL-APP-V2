@@ -43,6 +43,18 @@ internal fun selectedPathOverlayLabel(
 internal fun idlePathOverlayLabel(wantsStreaming: Boolean, available: Boolean): String? =
     if (wantsStreaming) null else if (available) "standby" else "unavailable"
 
+internal fun ignoreRepeatedRistAvailability(
+    mode: TransportMode,
+    previousHandle: Long?,
+    availableHandle: Long,
+    transportStarted: Boolean,
+    reconnecting: Boolean,
+): Boolean =
+    mode == TransportMode.RIST_MULTIPATH &&
+        previousHandle == availableHandle &&
+        transportStarted &&
+        !reconnecting
+
 internal fun shouldUseActiveDefaultNetwork(
     selectedNetworkHandles: Pair<Long?, Long?>,
     activeNetworkHandle: Long?,

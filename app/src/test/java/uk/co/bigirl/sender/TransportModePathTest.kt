@@ -84,6 +84,17 @@ class TransportModePathTest {
     }
 
     @Test
+    fun repeatedMultipathAvailabilityDoesNotRestartActiveSender() {
+        assertTrue(ignoreRepeatedRistAvailability(TransportMode.RIST_MULTIPATH, 41L, 41L, true, false))
+        assertFalse(ignoreRepeatedRistAvailability(TransportMode.RIST_MULTIPATH, null, 41L, true, false))
+        assertFalse(ignoreRepeatedRistAvailability(TransportMode.RIST_MULTIPATH, 40L, 41L, true, false))
+        assertFalse(ignoreRepeatedRistAvailability(TransportMode.RIST_MULTIPATH, 41L, 41L, false, false))
+        assertFalse(ignoreRepeatedRistAvailability(TransportMode.RIST_MULTIPATH, 41L, 41L, true, true))
+        assertFalse(ignoreRepeatedRistAvailability(TransportMode.RIST_WIFI, 41L, 41L, true, false))
+        assertFalse(ignoreRepeatedRistAvailability(TransportMode.SRTLA, 41L, 41L, true, false))
+    }
+
+    @Test
     fun usesDefaultRouteOnlyWhenExactlyOneSelectedPathIsTheActiveNetwork() {
         assertTrue(
             shouldUseActiveDefaultNetwork(
