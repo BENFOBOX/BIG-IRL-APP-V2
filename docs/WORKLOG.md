@@ -2,6 +2,16 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-29 — Paired 1080p60 pacing diagnosis
+
+- The paired diagnostic app used the selected test video and a 60-second `MAXIMUM_1080P60` profile. A Wi-Fi RIST run with the test controller's default `forceFpsLimit(true)` reported 29–34 encoder FPS and 31.329 receiver-timestamp FPS over 58.891 seconds, with no ffprobe errors.
+- Repeating over Wi-Fi RIST with the FPS limiter disabled reported 60–62 encoder FPS and 60.160 receiver-timestamp FPS at 3.5 Mbps, with no ffprobe errors. At the selected 8 Mbps target, a second run reported 60–62 encoder FPS and 59.476 receiver-timestamp FPS over 58.931 seconds, also with no ffprobe errors and no reported RIST retransmissions.
+- The 8 Mbps file still had irregular timestamps: 1,808 adjacent intervals under 6 ms, 912 over 25 ms, and 1,277 alternating short/long adjacent pairs. These are timestamp observations, not wire-arrival measurements; the high average FPS does not establish smooth playback.
+- A single-SRT test with the limiter enabled reported 30–35 encoder FPS and 31.888 receiver-timestamp FPS over 58.205 seconds, with ffprobe errors. A subsequent limiter-off SRT attempt reached 58–62 encoder FPS but the receiver accepted it only briefly, then rejected a reconnect; it is not a valid quality comparison.
+- Verified against the pinned RootEncoder 2.8.2 source that `prepareVideo` enables `forceFpsLimit(true)` and its FPS limiter drops frames when timestamps arrive too close together. The paired A/B therefore identifies a real candidate for the low frame count, not a harness-only cap: disabling it recovers average 60 FPS, but the file timestamps remain highly irregular. The first point where cadence becomes irregular is still unproven.
+- Validation: 15 paired-controller tests passed. No APK or source-code changes were made. Bonded SRT and SRTLA were not tested because their current receiver destinations were not verified.
+- Host-side actions: finalized and labelled the new RIST recordings. Preserved the previous SRT-labelled recording copy; the newly captured IPv6 SRT file was given a unique, accurate filename. Closed the temporary pairing controller after the phone session expired. No receiver, firewall, or forwarding configuration changed.
+
 ### 2026-12-28 — Paired controls and source-side FPS diagnostics
 
 - The user ran a manual SRT redundancy test. The phone's last paired status reported `BONDED_SRT` and connecting; the bonded receiver logged no connection and produced no file during the observed window. The status was stale when inspected, so this does not establish whether traffic reached the Nano or why the test failed.
