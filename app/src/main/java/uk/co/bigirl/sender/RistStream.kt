@@ -17,6 +17,20 @@ internal class RistStream(
 
     private val appContext = context.applicationContext
     private val senderCreateSequence = AtomicInteger()
+    private var defaultRoutedMask = 0
+
+    /** Changes one path without restarting the encoder or the RIST session. */
+    fun setPath(pathMask: Int, networkHandle: Long?, otherNetworkHandle: Long?): Boolean {
+        val sender = activeSender as? RistSender ?: return false
+        if (!sender.setPath(pathMask, networkHandle)) return false
+        if (defaultRoutedMask == pathMask) defaultRoutedMask = 0
+        if (networkHandle == null || defaultRoutedMask == 0) return true
+        // An unbound socket follows Android's default network, which may now be the new path.
+        val rebound = otherNetworkHandle != null &&
+            sender.setPath(defaultRoutedMask, otherNetworkHandle)
+        if (rebound) defaultRoutedMask = 0
+        return rebound
+    }
 
     override fun createSender(
         endpoint: String,
@@ -58,6 +72,11 @@ internal class RistStream(
             ) {
                 "No selected network is available for RIST"
             }
+        }
+        defaultRoutedMask = when {
+            !useActiveDefaultNetwork -> 0
+            selectedWifiHandle != null -> 1
+            else -> 2
         }
         return createRistSender(
             endpoint,

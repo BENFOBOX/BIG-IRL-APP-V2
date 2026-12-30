@@ -83,6 +83,10 @@ internal class RistSender(
     }
 
     @Synchronized
+    fun setPath(pathMask: Int, networkHandle: Long?): Boolean =
+        !closed && RistNative.setPathNative(nativeHandle, pathMask, networkHandle ?: 0L)
+
+    @Synchronized
     override fun close() {
         if (closed) return
         closed = true
@@ -109,6 +113,8 @@ internal object RistNative {
     external fun diagnosticNative(): String?
 
     external fun sendNative(handle: Long, payload: ByteArray): Int
+
+    external fun setPathNative(handle: Long, pathMask: Int, networkHandle: Long): Boolean
 
     external fun destroyNative(handle: Long)
 }

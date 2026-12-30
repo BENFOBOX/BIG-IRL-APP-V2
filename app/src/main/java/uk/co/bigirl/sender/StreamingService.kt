@@ -239,6 +239,7 @@ class StreamingService : Service(), ConnectChecker {
                     "cellular onAvailable decision | ${if (ignored) "ignore repeated handle" else "connect"}",
                 )
                 if (ignored) return@post
+                if (updateRistPathInPlace(2, network.networkHandle)) return@post
                 connectNow("cellular onAvailable")
             }
         }
@@ -263,7 +264,8 @@ class StreamingService : Service(), ConnectChecker {
                 if (
                     state.wantsStreaming &&
                     (state.transportMode == TransportMode.SINGLE_SRT ||
-                        state.transportMode.usesCellularPath)
+                        state.transportMode.usesCellularPath) &&
+                    !updateRistPathInPlace(2, null)
                 ) {
                     reconnectForNetworkChange("SIM lost")
                 }
@@ -303,7 +305,7 @@ class StreamingService : Service(), ConnectChecker {
                     this@StreamingService,
                     "Wi-Fi onAvailable decision | ${if (ignored) "ignore repeated handle" else "connect"}",
                 )
-                if (!ignored) {
+                if (!ignored && !updateRistPathInPlace(1, network.networkHandle)) {
                     connectNow("Wi-Fi onAvailable")
                 }
             }
@@ -318,7 +320,9 @@ class StreamingService : Service(), ConnectChecker {
                 )
                 if (!isCurrent) return@post
                 wifiNetwork = null
-                if (state.wantsStreaming && state.transportMode.usesWifiPath) {
+                if (state.wantsStreaming && state.transportMode.usesWifiPath &&
+                    !updateRistPathInPlace(1, null)
+                ) {
                     reconnectForNetworkChange("Wi-Fi lost")
                 }
             }
@@ -478,6 +482,34 @@ class StreamingService : Service(), ConnectChecker {
         runCatching { connectivityManager.unregisterNetworkCallback(wifiCallback) }
         wifiRequestActive = false
         wifiNetwork = null
+    }
+
+    private fun updateRistPathInPlace(pathMask: Int, networkHandle: Long?): Boolean {
+        val ristStream = stream as? RistStream ?: return false
+        val otherHandle = (if (pathMask == 1) cellularNetwork else wifiNetwork)?.networkHandle
+        if (!canUpdateRistPathInPlace(
+                state.transportMode,
+                ristStream.isStreaming,
+                state.isReconnecting,
+                networkHandle,
+                otherHandle,
+            )
+        ) {
+            return false
+        }
+        val updated = runCatching { ristStream.setPath(pathMask, networkHandle, otherHandle) }
+            .onFailure { Log.w(TAG, "Could not update RIST path", it) }
+            .getOrDefault(false)
+        StreamDiagnostics.append(
+            this,
+            "RIST live path update | path=$pathMask handle=${networkHandle ?: 0L} updated=$updated",
+            durable = true,
+        )
+        if (updated && networkHandle == null) {
+            state = if (pathMask == 1) state.copy(wifiTxRate = null) else state.copy(simTxRate = null)
+            publishState()
+        }
+        return updated
     }
 
     private fun reconnectForNetworkChange(reason: String) {

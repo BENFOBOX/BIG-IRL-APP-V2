@@ -59,10 +59,11 @@ typedef struct {
   jobject callback;
   jmethodID callback_method;
   jmethodID stats_callback_method;
+  struct rist_peer_config peer_config;
+  /* Slot 0 is Wi-Fi and slot 1 is SIM; an absent path is NULL. */
   struct rist_peer *peers[MAX_RIST_PATHS];
+  uint32_t peer_ids[MAX_RIST_PATHS];
   bool peer_connected[MAX_RIST_PATHS];
-  int peer_network_mask[MAX_RIST_PATHS];
-  int peer_count;
   int reported_link_mask;
   pthread_mutex_t status_mutex;
 } RistSender;
@@ -82,12 +83,14 @@ static int sender_stats(void *opaque, const struct rist_stats *stats) {
     if (env != NULL) {
       const struct rist_stats_sender_peer *peer = &stats->stats.sender_peer;
       int path_mask = 0;
-      for (int i = 0; i < sender->peer_count; ++i) {
-        if (sender->peers[i] != NULL && rist_peer_get_id(sender->peers[i]) == peer->peer_id) {
-          path_mask = sender->peer_network_mask[i];
+      pthread_mutex_lock(&sender->status_mutex);
+      for (int i = 0; i < MAX_RIST_PATHS; ++i) {
+        if (sender->peers[i] != NULL && sender->peer_ids[i] == peer->peer_id) {
+          path_mask = 1 << i;
           break;
         }
       }
+      pthread_mutex_unlock(&sender->status_mutex);
       (*env)->CallVoidMethod(
           env, sender->callback, sender->stats_callback_method,
           (jint)peer->peer_id, (jint)peer->rtt, (jint)path_mask,
@@ -133,6 +136,29 @@ static const char *connection_status_name(enum rist_connection_status status) {
   }
 }
 
+static void report_link_mask(RistSender *sender, JNIEnv *env) {
+  int connected_mask = 0;
+  pthread_mutex_lock(&sender->status_mutex);
+  for (int i = 0; i < MAX_RIST_PATHS; ++i) {
+    if (sender->peer_connected[i]) connected_mask |= 1 << i;
+  }
+  bool notify = connected_mask != sender->reported_link_mask;
+  if (notify) sender->reported_link_mask = connected_mask;
+  pthread_mutex_unlock(&sender->status_mutex);
+  if (notify) {
+    diagnostic_append(
+        "path state | wifi=%s sim=%s",
+        connected_mask & 1 ? "up" : "down",
+        connected_mask & 2 ? "up" : "down");
+    (*env)->CallVoidMethod(
+        env, sender->callback, sender->callback_method, (jint)connected_mask);
+  }
+  if ((*env)->ExceptionCheck(env)) {
+    __android_log_print(ANDROID_LOG_ERROR, TAG, "RIST connection callback failed");
+    (*env)->ExceptionClear(env);
+  }
+}
+
 static void connection_status(
     void *opaque,
     struct rist_peer *peer,
@@ -150,53 +176,91 @@ static void connection_status(
   }
 
   int peer_index = -1;
-  for (int i = 0; i < sender->peer_count; ++i) {
-    if (sender->peers[i] == peer) {
+  pthread_mutex_lock(&sender->status_mutex);
+  for (int i = 0; i < MAX_RIST_PATHS; ++i) {
+    if (sender->peers[i] != NULL && sender->peers[i] == peer) {
       peer_index = i;
       break;
     }
   }
-  if (peer_index < 0) {
-    if (attached) (*sender->jvm)->DetachCurrentThread(sender->jvm);
-    return;
+  if (peer_index >= 0) {
+    if (status == RIST_CONNECTION_ESTABLISHED || status == RIST_CLIENT_CONNECTED) {
+      sender->peer_connected[peer_index] = true;
+    } else if (status == RIST_CONNECTION_TIMED_OUT || status == RIST_CLIENT_TIMED_OUT) {
+      sender->peer_connected[peer_index] = false;
+    }
+  }
+  pthread_mutex_unlock(&sender->status_mutex);
+
+  if (peer_index >= 0) {
+    diagnostic_append(
+        "peer status | path=%d status=%d (%s)",
+        peer_index + 1,
+        (int)status,
+        connection_status_name(status));
+    report_link_mask(sender, env);
+  }
+  if (attached) (*sender->jvm)->DetachCurrentThread(sender->jvm);
+}
+
+/* status_mutex is never held across libRIST calls: libRIST invokes
+ * connection_status while holding its own peer list lock. */
+static void remove_path(RistSender *sender, int index) {
+  pthread_mutex_lock(&sender->status_mutex);
+  struct rist_peer *peer = sender->peers[index];
+  sender->peers[index] = NULL;
+  sender->peer_ids[index] = 0;
+  sender->peer_connected[index] = false;
+  pthread_mutex_unlock(&sender->status_mutex);
+  if (peer == NULL) return;
+  int result = rist_peer_destroy(sender->context, peer);
+  diagnostic_append("path removed | path=%d result=%d", index + 1, result);
+}
+
+static bool add_path(
+    RistSender *sender,
+    int index,
+    net_handle_t network,
+    bool use_active_default_network) {
+  struct rist_peer_config path_config = sender->peer_config;
+  struct rist_peer *peer = NULL;
+  bigirl_rist_set_android_network_handle(
+      use_active_default_network ? 0 : network);
+  int result = rist_peer_create(sender->context, &peer, &path_config);
+  int peer_error = errno;
+  bigirl_rist_set_android_network_handle(0);
+  if (result != 0) {
+    snprintf(last_create_error, sizeof(last_create_error),
+             "Could not create RIST network path %d (error %d)",
+             index + 1, peer_error);
+    diagnostic_append("create error | %s", last_create_error);
+    return false;
+  }
+
+  uint32_t peer_id = rist_peer_get_id(peer);
+  pthread_mutex_lock(&sender->status_mutex);
+  sender->peers[index] = peer;
+  sender->peer_ids[index] = peer_id;
+  pthread_mutex_unlock(&sender->status_mutex);
+
+  int socket_fd = -1;
+  int socket_result = rist_peer_get_socket(peer, &socket_fd, NULL);
+  if (socket_result != 0 || socket_fd < 0) {
+    snprintf(last_create_error, sizeof(last_create_error),
+             "Could not get RIST socket for path %d (error %d)",
+             index + 1, socket_result);
+    diagnostic_append("create error | %s", last_create_error);
+    remove_path(sender, index);
+    return false;
   }
 
   diagnostic_append(
-      "peer status | path=%d status=%d (%s)",
-      peer_index + 1,
-      (int)status,
-      connection_status_name(status));
-  pthread_mutex_lock(&sender->status_mutex);
-  if (status == RIST_CONNECTION_ESTABLISHED || status == RIST_CLIENT_CONNECTED) {
-    sender->peer_connected[peer_index] = true;
-  } else if (status == RIST_CONNECTION_TIMED_OUT || status == RIST_CLIENT_TIMED_OUT) {
-    sender->peer_connected[peer_index] = false;
-  }
-
-  int connected_mask = 0;
-  for (int i = 0; i < sender->peer_count; ++i) {
-    if (sender->peer_connected[i]) {
-      connected_mask |= sender->peer_network_mask[i];
-    }
-  }
-  bool notify = connected_mask != sender->reported_link_mask;
-  if (notify) {
-    sender->reported_link_mask = connected_mask;
-  }
-  pthread_mutex_unlock(&sender->status_mutex);
-  if (notify) {
-    diagnostic_append(
-        "path state | wifi=%s sim=%s",
-        connected_mask & 1 ? "up" : "down",
-        connected_mask & 2 ? "up" : "down");
-    (*env)->CallVoidMethod(
-        env, sender->callback, sender->callback_method, (jint)connected_mask);
-  }
-  if ((*env)->ExceptionCheck(env)) {
-    __android_log_print(ANDROID_LOG_ERROR, TAG, "RIST connection callback failed");
-    (*env)->ExceptionClear(env);
-  }
-  if (attached) (*sender->jvm)->DetachCurrentThread(sender->jvm);
+      "socket created | path=%d network=%s handle=%llu fd=%d",
+      index + 1,
+      index == 0 ? "wifi" : "sim",
+      (unsigned long long)network,
+      socket_fd);
+  return true;
 }
 
 static void destroy_sender(RistSender *sender) {
@@ -314,10 +378,6 @@ Java_uk_co_bigirl_sender_RistNative_createNative(
       (net_handle_t)wifi_network_handle,
       (net_handle_t)cellular_network_handle,
   };
-  const bool use_both_paths =
-      wifi_network_handle != 0 && cellular_network_handle != 0;
-  const int path_count = use_both_paths ? 2 : 1;
-  const int first_network = wifi_network_handle != 0 ? 0 : 1;
   diagnostic_append(
       "socket routing | %s",
       use_active_default_network
@@ -329,49 +389,18 @@ Java_uk_co_bigirl_sender_RistNative_createNative(
       "BIG_IRL_%08x",
       (unsigned int)arc4random());
   peer_config->weight = 5;
-
-  for (int i = 0; i < path_count; ++i) {
-    struct rist_peer_config path_config = *peer_config;
-    const int network_index = use_both_paths ? i : first_network;
-    net_handle_t network = networks[network_index];
-    bigirl_rist_set_android_network_handle(
-        use_active_default_network ? 0 : network);
-    sender->peer_count = i + 1;
-    int peer_result = rist_peer_create(
-        sender->context, &sender->peers[i], &path_config);
-    int peer_error = errno;
-    bigirl_rist_set_android_network_handle(0);
-    if (peer_result != 0) {
-      snprintf(last_create_error, sizeof(last_create_error),
-               "Could not create RIST network path %d (error %d)",
-               i + 1, peer_error);
-      diagnostic_append("create error | %s", last_create_error);
-      rist_peer_config_free2(&peer_config);
-      destroy_sender(sender);
-      return 0;
-    }
-
-    int socket_fd = -1;
-    int socket_result = rist_peer_get_socket(sender->peers[i], &socket_fd, NULL);
-    if (socket_result != 0 || socket_fd < 0) {
-      snprintf(last_create_error, sizeof(last_create_error),
-               "Could not get RIST socket for path %d (error %d)",
-               i + 1, socket_result);
-      diagnostic_append("create error | %s", last_create_error);
-      rist_peer_config_free2(&peer_config);
-      destroy_sender(sender);
-      return 0;
-    }
-
-    sender->peer_network_mask[i] = network_index == 0 ? 1 : 2;
-    diagnostic_append(
-        "socket created | path=%d network=%s handle=%llu fd=%d",
-        i + 1,
-        sender->peer_network_mask[i] == 1 ? "wifi" : "sim",
-        (unsigned long long)network,
-        socket_fd);
-  }
+  sender->peer_config = *peer_config;
   rist_peer_config_free2(&peer_config);
+
+  int path_count = 0;
+  for (int i = 0; i < MAX_RIST_PATHS; ++i) {
+    if (networks[i] == 0) continue;
+    if (!add_path(sender, i, networks[i], use_active_default_network)) {
+      destroy_sender(sender);
+      return 0;
+    }
+    ++path_count;
+  }
 
   if (rist_connection_status_callback_set(
           sender->context, connection_status, sender) != 0) {
@@ -389,8 +418,36 @@ Java_uk_co_bigirl_sender_RistNative_createNative(
     destroy_sender(sender);
     return 0;
   }
-  diagnostic_append("create success | paths=%d", sender->peer_count);
+  diagnostic_append("create success | paths=%d", path_count);
   return (jlong)(intptr_t)sender;
+}
+
+/* Adds, rebinds or (network_handle 0) removes one path of a running sender.
+ * The last remaining path is never removed. */
+JNIEXPORT jboolean JNICALL
+Java_uk_co_bigirl_sender_RistNative_setPathNative(
+    JNIEnv *env,
+    jobject object,
+    jlong handle,
+    jint path_mask,
+    jlong network_handle) {
+  (void)object;
+  RistSender *sender = (RistSender *)(intptr_t)handle;
+  if (sender == NULL || sender->context == NULL ||
+      (path_mask != 1 && path_mask != 2)) return JNI_FALSE;
+  const int index = path_mask - 1;
+  if (network_handle == 0 && sender->peers[1 - index] == NULL) return JNI_FALSE;
+
+  remove_path(sender, index);
+  if (network_handle == 0) {
+    report_link_mask(sender, env);
+    return JNI_TRUE;
+  }
+  /* A replacement path is not connected yet; reporting now could claim that
+   * every link is down during a rebind. Its connection event reports it. */
+  return add_path(sender, index, (net_handle_t)network_handle, false)
+      ? JNI_TRUE
+      : JNI_FALSE;
 }
 
 JNIEXPORT jstring JNICALL

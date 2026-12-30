@@ -9,6 +9,17 @@ import org.junit.Test
 class TransportModePathTest {
 
     @Test
+    fun ristPathChangesKeepTheStreamOnlyWhileAPathSurvives() {
+        val multipath = TransportMode.RIST_MULTIPATH
+        assertTrue(canUpdateRistPathInPlace(multipath, true, false, null, 41L))
+        assertTrue(canUpdateRistPathInPlace(multipath, true, false, 42L, 41L))
+        assertFalse(canUpdateRistPathInPlace(multipath, true, false, null, null))
+        assertFalse(canUpdateRistPathInPlace(multipath, false, false, 42L, 41L))
+        assertFalse(canUpdateRistPathInPlace(multipath, true, true, 42L, 41L))
+        assertFalse(canUpdateRistPathInPlace(TransportMode.RIST_WIFI, true, false, 42L, null))
+    }
+
+    @Test
     fun idlePathsShowReadinessWithoutShowingZeroTraffic() {
         assertEquals("standby", idlePathOverlayLabel(false, true))
         assertEquals("unavailable", idlePathOverlayLabel(false, false))

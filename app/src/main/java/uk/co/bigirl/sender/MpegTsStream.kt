@@ -40,6 +40,9 @@ internal abstract class MpegTsStream(
         val sender: TransportPacketSender,
     )
 
+    protected val activeSender: TransportPacketSender?
+        get() = sender?.sender
+
     protected abstract fun createSender(
         endpoint: String,
         session: TransportSessionGate.Session,

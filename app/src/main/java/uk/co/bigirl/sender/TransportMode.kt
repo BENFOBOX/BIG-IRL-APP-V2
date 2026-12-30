@@ -55,6 +55,19 @@ internal fun ignoreRepeatedRistAvailability(
         transportStarted &&
         !reconnecting
 
+/** True when a path loss or return can be applied without restarting the stream. */
+internal fun canUpdateRistPathInPlace(
+    mode: TransportMode,
+    transportStarted: Boolean,
+    reconnecting: Boolean,
+    networkHandle: Long?,
+    otherNetworkHandle: Long?,
+): Boolean =
+    mode == TransportMode.RIST_MULTIPATH &&
+        transportStarted &&
+        !reconnecting &&
+        (networkHandle != null || otherNetworkHandle != null)
+
 internal fun shouldUseActiveDefaultNetwork(
     selectedNetworkHandles: Pair<Long?, Long?>,
     activeNetworkHandle: Long?,
