@@ -17,6 +17,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
@@ -239,8 +240,14 @@ class StreamingService : Service(), ConnectChecker {
                     "cellular onAvailable decision | ${if (ignored) "ignore repeated handle" else "connect"}",
                 )
                 if (ignored) return@post
-                if (updateRistPathInPlace(2, network.networkHandle)) return@post
+                if (updatePathInPlace(2, network.networkHandle)) return@post
                 connectNow("cellular onAvailable")
+            }
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+            mainHandler.post {
+                if (cellularNetwork == network) updateSrtlaPathsInPlace()
             }
         }
 
@@ -265,7 +272,7 @@ class StreamingService : Service(), ConnectChecker {
                     state.wantsStreaming &&
                     (state.transportMode == TransportMode.SINGLE_SRT ||
                         state.transportMode.usesCellularPath) &&
-                    !updateRistPathInPlace(2, null)
+                    !updatePathInPlace(2, null)
                 ) {
                     reconnectForNetworkChange("SIM lost")
                 }
@@ -305,9 +312,15 @@ class StreamingService : Service(), ConnectChecker {
                     this@StreamingService,
                     "Wi-Fi onAvailable decision | ${if (ignored) "ignore repeated handle" else "connect"}",
                 )
-                if (!ignored && !updateRistPathInPlace(1, network.networkHandle)) {
+                if (!ignored && !updatePathInPlace(1, network.networkHandle)) {
                     connectNow("Wi-Fi onAvailable")
                 }
+            }
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+            mainHandler.post {
+                if (wifiNetwork == network) updateSrtlaPathsInPlace()
             }
         }
 
@@ -321,7 +334,7 @@ class StreamingService : Service(), ConnectChecker {
                 if (!isCurrent) return@post
                 wifiNetwork = null
                 if (state.wantsStreaming && state.transportMode.usesWifiPath &&
-                    !updateRistPathInPlace(1, null)
+                    !updatePathInPlace(1, null)
                 ) {
                     reconnectForNetworkChange("Wi-Fi lost")
                 }
@@ -484,6 +497,36 @@ class StreamingService : Service(), ConnectChecker {
         wifiNetwork = null
     }
 
+    private fun updatePathInPlace(pathMask: Int, networkHandle: Long?): Boolean =
+        if (state.transportMode == TransportMode.SRTLA) {
+            updateSrtlaPathsInPlace()
+        } else {
+            updateRistPathInPlace(pathMask, networkHandle)
+        }
+
+    private fun updateSrtlaPathsInPlace(): Boolean {
+        if (state.transportMode != TransportMode.SRTLA || !state.wantsStreaming) return false
+        val proxy = srtlaProxy ?: return false
+        val config = SrtlaConfig.parseEndpoint(state.endpoint) ?: return false
+        val wifi = wifiNetwork
+        val cellular = cellularNetwork
+        val updated = runCatching {
+            proxy.updateUplinks(
+                wifi?.let { networkAddress(it, config.host) },
+                wifi?.networkHandle,
+                cellular?.let { networkAddress(it, config.host) },
+                cellular?.networkHandle,
+            )
+        }.onFailure { Log.w(TAG, "Could not update SRTLA paths", it) }.getOrDefault(false)
+        StreamDiagnostics.append(
+            this,
+            "SRTLA live path update | wifi=${wifi?.networkHandle ?: 0L} " +
+                "sim=${cellular?.networkHandle ?: 0L} links=${proxy.uplinkCount} updated=$updated",
+            durable = true,
+        )
+        return updated
+    }
+
     private fun updateRistPathInPlace(pathMask: Int, networkHandle: Long?): Boolean {
         val ristStream = stream as? RistStream ?: return false
         val otherHandle = (if (pathMask == 1) cellularNetwork else wifiNetwork)?.networkHandle
@@ -573,7 +616,7 @@ class StreamingService : Service(), ConnectChecker {
 
     private fun usesRistSessionControl(
         mode: TransportMode,
-    ): Boolean = mode.isRist
+    ): Boolean = mode.isRist || mode.isSrtla
 
     private fun sendStreamBoxSessionCommand(
         command: String,

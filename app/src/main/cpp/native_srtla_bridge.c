@@ -26,6 +26,41 @@ extern size_t bigirl_srtla_error(
     char *output,
     size_t capacity);
 extern void bigirl_srtla_stop(SrtlaSession *session);
+extern int32_t bigirl_srtla_update_uplinks(
+    const SrtlaSession *session,
+    const char *wifi_ip,
+    uint64_t wifi_network_handle,
+    const char *cellular_ip,
+    uint64_t cellular_network_handle);
+
+JNIEXPORT jboolean JNICALL
+Java_uk_co_bigirl_sender_SrtlaNative_updateUplinksNative(
+    JNIEnv *env,
+    jobject object,
+    jlong handle,
+    jstring wifi_ip,
+    jlong wifi_network_handle,
+    jstring cellular_ip,
+    jlong cellular_network_handle) {
+  (void)object;
+  if (handle == 0 || wifi_ip == NULL || cellular_ip == NULL) return JNI_FALSE;
+  const char *wifi = (*env)->GetStringUTFChars(env, wifi_ip, NULL);
+  if (wifi == NULL) return JNI_FALSE;
+  const char *cellular = (*env)->GetStringUTFChars(env, cellular_ip, NULL);
+  if (cellular == NULL) {
+    (*env)->ReleaseStringUTFChars(env, wifi_ip, wifi);
+    return JNI_FALSE;
+  }
+  int32_t result = bigirl_srtla_update_uplinks(
+      (SrtlaSession *)(intptr_t)handle,
+      wifi,
+      (uint64_t)wifi_network_handle,
+      cellular,
+      (uint64_t)cellular_network_handle);
+  (*env)->ReleaseStringUTFChars(env, wifi_ip, wifi);
+  (*env)->ReleaseStringUTFChars(env, cellular_ip, cellular);
+  return result == 0 ? JNI_TRUE : JNI_FALSE;
+}
 
 JNIEXPORT jlong JNICALL
 Java_uk_co_bigirl_sender_SrtlaNative_createNative(

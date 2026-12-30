@@ -16,11 +16,13 @@ internal class SrtlaProxy(
     activeNetworkIsVpnOverCellular: Boolean,
 ) : AutoCloseable {
 
-    private val wifiAddress = wifiIp
-    private val cellularAddress = cellularIp
+    private var wifiAddress = wifiIp
+    private var cellularAddress = cellularIp
     val localSrtPort: Int
-    val uplinkCount: Int
+    var uplinkCount: Int
+        private set
     private var nativeHandle = 0L
+    private val defaultRouted: Boolean
 
     init {
         val paths = listOfNotNull(
@@ -50,6 +52,7 @@ internal class SrtlaProxy(
             "Wi-Fi and SIM reported the same uplink address"
         }
         uplinkCount = paths.size
+        defaultRouted = useActiveDefaultNetwork
         val effectiveWifiHandle =
             if (useActiveDefaultNetwork && wifiIp != null) 0L else wifiNetworkHandle ?: 0L
         val effectiveCellularHandle =
@@ -79,6 +82,31 @@ internal class SrtlaProxy(
             context.cacheDir.absolutePath,
         )
         check(nativeHandle != 0L) { "Could not start the SRTLA sender" }
+    }
+
+    /** Changes paths on the running sender; false means it must be restarted instead. */
+    @Synchronized
+    fun updateUplinks(
+        wifiIp: String?,
+        wifiNetworkHandle: Long?,
+        cellularIp: String?,
+        cellularNetworkHandle: Long?,
+    ): Boolean {
+        // An unbound socket would follow Android's default network onto a new path.
+        if (nativeHandle == 0L || defaultRouted) return false
+        val updated = SrtlaNative.updateUplinksNative(
+            nativeHandle,
+            wifiIp.orEmpty(),
+            wifiIp?.let { wifiNetworkHandle } ?: 0L,
+            cellularIp.orEmpty(),
+            cellularIp?.let { cellularNetworkHandle } ?: 0L,
+        )
+        if (updated) {
+            wifiAddress = wifiIp
+            cellularAddress = cellularIp
+            uplinkCount = listOfNotNull(wifiIp, cellularIp).size
+        }
+        return updated
     }
 
     fun activeLinks(): Int =
@@ -131,6 +159,14 @@ private object SrtlaNative {
         cellularNetworkHandle: Long,
         cacheDirectory: String,
     ): Long
+
+    external fun updateUplinksNative(
+        handle: Long,
+        wifiIp: String,
+        wifiNetworkHandle: Long,
+        cellularIp: String,
+        cellularNetworkHandle: Long,
+    ): Boolean
 
     external fun activeLinksNative(handle: Long): Int
 

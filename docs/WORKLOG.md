@@ -2,6 +2,14 @@
 
 Append new entries at the top. Record the date, what changed, how it was checked, and any host-side actions separately from repository changes. Use plain language and avoid secrets.
 
+### 2026-12-30 — SRTLA live path changes and always-on SRTLA listener
+
+- SRTLA Wi-Fi + SIM now updates uplinks in the running Rust sender (rewrite its IP list, then `SIGHUP`) instead of restarting the stream. It still restarts if no link is active, the update fails, or the sender started on Android's default route.
+- SRTLA sessions now send Start/Stop to the session recorder, so they follow the same 300-second idle timeout as RIST. Recording filenames still say `rist`.
+- SRTLA default endpoints now use the Nano's IPv6 address instead of the old IPv4 one.
+- Host-side actions: installed and enabled `bigirl-srtla-rec`, `bigirl-srtla-bridge` (UDP 10012 on the public IPv6 address) and `bigirl-srtla-srt` with `streambox/install-srtla-listener.sh`. Like RIST, this ingest has no authentication; media is recorded only while a session is armed.
+- Checks: two separate SRT streams into the new listener, with a disconnect between them, were saved in one recording (240 frames) between Start and Stop; the test file was then removed. The bridge and SRTLA receiver were not retested with a phone. Android, JNI and Rust changes are built only by GitHub Actions.
+
 ### 2026-12-30 — Keep RIST streaming through path loss and return
 
 - Cause: every Wi-Fi/SIM `onLost`/`onAvailable` stopped and restarted the whole stream, even while the other path was working.

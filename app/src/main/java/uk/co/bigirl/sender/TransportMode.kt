@@ -85,6 +85,9 @@ internal fun shouldUseActiveDefaultNetwork(
             activeNetworkIsVpnOverCellular)
 }
 
+private const val SRTLA_DEFAULT_ENDPOINT =
+    "srtla://[2a0e:cb01:e9:cf00:4ab0:2dff:fe2f:610e]:10012?streamid=live"
+
 enum class TransportMode(
     val label: String,
     val scheme: String,
@@ -111,7 +114,7 @@ enum class TransportMode(
     SRTLA_WIFI(
         label = "SRTLA | Wi-Fi only",
         scheme = "srtla",
-        defaultEndpoint = "srtla://145.40.153.191:10012?streamid=live",
+        defaultEndpoint = SRTLA_DEFAULT_ENDPOINT,
         destinationLabel = "SRTLA receiver",
         destinationHelp = "Tests SRTLA using only the Wi-Fi network; requires the SRTLA receiver on the Nano.",
         networkPaths = NetworkPathSelection.WIFI_ONLY,
@@ -119,7 +122,7 @@ enum class TransportMode(
     SRTLA_SIM(
         label = "SRTLA | SIM only",
         scheme = "srtla",
-        defaultEndpoint = "srtla://145.40.153.191:10012?streamid=live",
+        defaultEndpoint = SRTLA_DEFAULT_ENDPOINT,
         destinationLabel = "SRTLA receiver",
         destinationHelp = "Tests SRTLA using only the SIM network; requires the SRTLA receiver on the Nano.",
         networkPaths = NetworkPathSelection.SIM_ONLY,
@@ -127,7 +130,7 @@ enum class TransportMode(
     SRTLA(
         label = "SRTLA | Wi-Fi + SIM",
         scheme = "srtla",
-        defaultEndpoint = "srtla://145.40.153.191:10012?streamid=live",
+        defaultEndpoint = SRTLA_DEFAULT_ENDPOINT,
         destinationLabel = "SRTLA receiver",
         destinationHelp = "Tests SRTLA using Wi-Fi and SIM when available; requires the SRTLA receiver on the Nano.",
         networkPaths = NetworkPathSelection.WIFI_AND_SIM,

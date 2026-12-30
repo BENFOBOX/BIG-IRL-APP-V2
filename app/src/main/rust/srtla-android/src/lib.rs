@@ -3,10 +3,10 @@ use std::ffi::{CStr, c_char, c_int};
 use std::fs;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 
 use srtla_core::priority::CriticalWindow;
@@ -19,6 +19,40 @@ use tokio::sync::oneshot;
 
 unsafe extern "C" {
     fn android_setsocknetwork(network: u64, socket: c_int) -> c_int;
+    fn getpid() -> c_int;
+    fn kill(pid: c_int, signal: c_int) -> c_int;
+}
+
+const SIGHUP: c_int = 1;
+
+type Uplinks = HashMap<IpAddr, u64>;
+
+fn parse_uplinks(entries: [(String, u64); 2]) -> Result<Uplinks, &'static str> {
+    let mut uplinks = Uplinks::new();
+    for (address, handle) in entries {
+        if address.is_empty() && handle == 0 {
+            continue;
+        }
+        let address = address
+            .parse::<IpAddr>()
+            .map_err(|_| "Invalid SRTLA uplink address or Android network handle")?;
+        if uplinks.insert(address, handle).is_some() {
+            return Err("SRTLA uplink addresses must be unique");
+        }
+    }
+    if uplinks.is_empty() {
+        return Err("SRTLA requires at least one Android network path");
+    }
+    Ok(uplinks)
+}
+
+fn write_uplinks(path: &Path, uplinks: &Uplinks) -> io::Result<()> {
+    let text = uplinks
+        .keys()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(path, format!("{text}\n"))
 }
 
 struct SrtlaSession {
@@ -28,6 +62,7 @@ struct SrtlaSession {
     stop: Mutex<Option<oneshot::Sender<()>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
     uplinks_file: PathBuf,
+    uplinks: Arc<RwLock<Uplinks>>,
 }
 
 fn read_string(value: *const c_char) -> Result<String, String> {
@@ -77,36 +112,19 @@ pub unsafe extern "C" fn bigirl_srtla_start(
         return ptr::null_mut();
     }
 
-    let mut uplinks = HashMap::<IpAddr, u64>::new();
-    let mut default_route_uplinks = 0;
-    for (address, handle) in [
+    let uplinks = match parse_uplinks([
         (wifi_ip, wifi_network_handle),
         (cellular_ip, cellular_network_handle),
-    ] {
-        if address.is_empty() && handle == 0 {
-            continue;
-        }
-        let address = match address.parse::<IpAddr>() {
-            Ok(address) => address,
-            _ => {
-                eprintln!("Invalid SRTLA uplink address or Android network handle");
-                return ptr::null_mut();
-            }
-        };
-        if handle == 0 {
-            default_route_uplinks += 1;
-        }
-        if uplinks.insert(address, handle).is_some() {
-            eprintln!("SRTLA uplink addresses must be unique");
+    ]) {
+        Ok(uplinks) => uplinks,
+        Err(error) => {
+            eprintln!("{error}");
             return ptr::null_mut();
         }
-    }
+    };
+    let default_route_uplinks = uplinks.values().filter(|handle| **handle == 0).count();
     if default_route_uplinks > 0 && (default_route_uplinks != 1 || uplinks.len() != 1) {
         eprintln!("SRTLA default-route fallback requires exactly one uplink");
-        return ptr::null_mut();
-    }
-    if uplinks.is_empty() {
-        eprintln!("SRTLA requires at least one Android network path");
         return ptr::null_mut();
     }
 
@@ -115,20 +133,21 @@ pub unsafe extern "C" fn bigirl_srtla_start(
         "srtla-uplinks-{}-{local_srt_port}.txt",
         std::process::id()
     ));
-    let uplink_text = uplinks
-        .keys()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("\n");
-    if let Err(error) = fs::write(&uplinks_file, format!("{uplink_text}\n")) {
+    if let Err(error) = write_uplinks(&uplinks_file, &uplinks) {
         eprintln!("Could not write SRTLA uplink configuration: {error}");
         return ptr::null_mut();
     }
 
+    let uplinks = Arc::new(RwLock::new(uplinks));
+    let binder_uplinks = uplinks.clone();
     let binder = Arc::new(CallbackBinder(move |socket, address| {
-        let network = uplinks.get(&address).copied().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::NotFound, "No Android network for SRTLA uplink")
-        })?;
+        let network = binder_uplinks
+            .read()
+            .ok()
+            .and_then(|uplinks| uplinks.get(&address).copied())
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "No Android network for SRTLA uplink")
+            })?;
         if network == 0 {
             return Ok(());
         }
@@ -209,7 +228,50 @@ pub unsafe extern "C" fn bigirl_srtla_start(
         stop: Mutex::new(Some(stop_tx)),
         thread: Mutex::new(Some(thread)),
         uplinks_file,
+        uplinks,
     }))
+}
+
+/// Replaces the uplinks of a running sender without restarting it. The sender
+/// installs its SIGHUP reload handler before any link becomes active.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bigirl_srtla_update_uplinks(
+    session: *const SrtlaSession,
+    wifi_ip: *const c_char,
+    wifi_network_handle: u64,
+    cellular_ip: *const c_char,
+    cellular_network_handle: u64,
+) -> c_int {
+    let Some(session) = (unsafe { session.as_ref() }) else {
+        return -1;
+    };
+    if session.finished.load(Ordering::Acquire) || session.stats.get().active_links == 0 {
+        return -1;
+    }
+    let (Ok(wifi), Ok(cellular)) = (read_string(wifi_ip), read_string(cellular_ip)) else {
+        return -1;
+    };
+    let Ok(next) = parse_uplinks([
+        (wifi, wifi_network_handle),
+        (cellular, cellular_network_handle),
+    ]) else {
+        return -1;
+    };
+    if next.values().any(|handle| *handle == 0) {
+        return -1;
+    }
+    let Ok(mut uplinks) = session.uplinks.write() else {
+        return -1;
+    };
+    if *uplinks == next {
+        return 0;
+    }
+    if write_uplinks(&session.uplinks_file, &next).is_err() {
+        return -1;
+    }
+    *uplinks = next;
+    drop(uplinks);
+    if unsafe { kill(getpid(), SIGHUP) } == 0 { 0 } else { -1 }
 }
 
 #[unsafe(no_mangle)]
