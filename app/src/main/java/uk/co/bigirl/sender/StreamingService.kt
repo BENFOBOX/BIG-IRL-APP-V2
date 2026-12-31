@@ -178,6 +178,7 @@ class StreamingService : Service(), ConnectChecker {
     private var state = StreamState()
     private var wakeLock: PowerManager.WakeLock? = null
     private var activeSurface: SurfaceView? = null
+    private var lastSurface: SurfaceView? = null
     private var benchmarkVideoUri: Uri? = null
     private var retainedBenchmarkVideoUri: Uri? = null
     private var retryIndex = 0
@@ -423,13 +424,34 @@ class StreamingService : Service(), ConnectChecker {
         return START_NOT_STICKY
     }
 
+    fun appUiStatus(): String {
+        val surface = activeSurface ?: lastSurface
+        val surfaceValid = surface?.holder?.surface?.isValid == true
+        val onPreview = runCatching { stream.isOnPreview }.getOrDefault(false)
+        return "foreground=$appForeground surface_valid=$surfaceValid " +
+            "on_preview=$onPreview attached=${activeSurface != null}"
+    }
+
     fun setAppForeground(foreground: Boolean) {
         appForeground = foreground
-        if (foreground) refreshPreview()
+        StreamDiagnostics.append(this, "app foreground=$foreground | ${appUiStatus()}")
+        if (foreground) {
+            refreshPreview()
+            // The Compose surface callback normally re-attaches; this recovers if it did not.
+            mainHandler.postDelayed({
+                val surface = lastSurface
+                if (appForeground && surface != null && surface.holder.surface.isValid &&
+                    !(activeSurface === surface && stream.isOnPreview)
+                ) {
+                    StreamDiagnostics.append(this, "preview re-attach fallback | ${appUiStatus()}")
+                    prepareAndAttachPreview(surface, state.profile)
+                }
+            }, 700)
+        }
     }
 
     fun refreshPreview() {
-        activeSurface?.let { surface ->
+        (activeSurface ?: lastSurface)?.let { surface ->
             if (surface.holder.surface.isValid) {
                 mainHandler.post { prepareAndAttachPreview(surface, state.profile) }
             }
@@ -716,6 +738,7 @@ class StreamingService : Service(), ConnectChecker {
 
         previewAttachInProgress = true
         activeSurface = surfaceView
+        lastSurface = surfaceView
 
         return try {
             if (
@@ -1037,6 +1060,7 @@ class StreamingService : Service(), ConnectChecker {
     }
 
     fun detachPreview() {
+        StreamDiagnostics.append(this, "preview detached | ${appUiStatus()}")
         runCatching {
             if (stream.isOnPreview) {
                 stream.stopPreview()

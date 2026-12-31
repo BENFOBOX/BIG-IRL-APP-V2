@@ -377,3 +377,10 @@ Append new entries at the top. Record the date, what changed, how it was checked
 ## Future work
 
 For each project task, add a dated entry describing repository changes, Nano host changes (if any), build/test outcomes, and remaining work. For Nano commands, use the `jetson` wrapper and distinguish observed runtime state from committed project configuration.
+
+## 2026-12-31 SIM test findings and diagnostics
+
+- RIST SIM off/on at 1080p60: stayed on Wi-Fi at 60 FPS with no restart; SIM rejoined to 2/2. Decode errors in the recording were confined to the first 8 seconds, not the toggle.
+- SRTLA: a clean receiver connected at 2/2 and survived SIM off. An aborted first attempt (cellular callback at startup) left stale receiver state, and the retry hung until the receiver stack was restarted. Not yet fixed in the app.
+- The SIM-on result was lost because the 15 minute remote test session cap ended controller contact mid-test; the offline grace then stopped the stream. A running test now extends the session to its deadline plus 60 s.
+- Test status now reports `app_ui` (foreground, surface validity, preview attached) and `session_remaining_s`. Foreground, preview detach and re-attach fallback events are logged. The preview-goes-black-after-backgrounding bug is not yet confirmed fixed.

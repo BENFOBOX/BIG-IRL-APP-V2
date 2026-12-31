@@ -225,7 +225,7 @@ internal class RemoteTestController(private val service: StreamingService) {
     }
 
     private suspend fun runSession(token: String, controllerUrl: String, currentGeneration: Long) {
-        val sessionEnd = SystemClock.elapsedRealtime() + MAX_SESSION_MS
+        var sessionEnd = SystemClock.elapsedRealtime() + MAX_SESSION_MS
         var lastContact = SystemClock.elapsedRealtime()
         var testEnd = 0L
         var commandId = ""
@@ -267,6 +267,7 @@ internal class RemoteTestController(private val service: StreamingService) {
         try {
             while (enabled && SystemClock.elapsedRealtime() < sessionEnd) {
                 val state = service.currentState()
+                sessionEnd = remoteSessionEnd(sessionEnd, ownsStream, testEnd)
                 if (ownsStream && state.isStreaming &&
                     (status == "Test started; connecting" || status == "Adaptive test started; connecting")
                 ) {
@@ -315,6 +316,8 @@ internal class RemoteTestController(private val service: StreamingService) {
                     .put("wifi_available", network.wifiAvailable)
                     .put("cellular_available", network.cellularAvailable)
                     .put("message", state.message)
+                    .put("app_ui", service.appUiStatus())
+                    .put("session_remaining_s", (sessionEnd - SystemClock.elapsedRealtime()) / 1000)
                     .put("app_events", StreamDiagnostics.recentEvents(service, 4_000))
                     .put("rist_trace", if (state.transportMode.isRist) {
                         runCatching { RistNative.diagnosticNative().orEmpty().takeLast(5000) }

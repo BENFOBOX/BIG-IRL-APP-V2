@@ -17,3 +17,12 @@ class RemoteTestPolicyTest {
         assertTrue(remoteTestMustStop(16_001, 60_000, 1_000, 15_000))
     }
 }
+
+class RemoteSessionEndTest {
+    @Test
+    fun runningTestExtendsSessionPastTheCap() {
+        assertTrue(remoteSessionEnd(1_000, true, 5_000) == 65_000L)
+        assertTrue(remoteSessionEnd(1_000, false, 5_000) == 1_000L)
+        assertTrue(remoteSessionEnd(900_000, true, 5_000) == 900_000L)
+    }
+}
