@@ -155,6 +155,8 @@ class StreamingService : Service(), ConnectChecker {
         private const val CHANNEL_ID = "big_irl_streaming"
         private const val NOTIFICATION_ID = 1001
         private const val SRTLA_POLL_INTERVAL_MS = 500L
+        private const val SRTLA_PATH_RETRY_MS = 1_000L
+        private const val SRTLA_PATH_RETRY_LIMIT = 8
         private const val SRTLA_LINK_TIMEOUT_MS = 15_000L
         private const val STREAMBOX_SESSION_BASE_URL =
             "http://100.68.249.56:8082/session"
@@ -521,10 +523,39 @@ class StreamingService : Service(), ConnectChecker {
 
     private fun updatePathInPlace(pathMask: Int, networkHandle: Long?): Boolean =
         if (state.transportMode == TransportMode.SRTLA) {
-            updateSrtlaPathsInPlace()
+            val proxy = srtlaProxy
+            // The sender refuses updates until its first link is active; restarting instead
+            // aborts the attempt and leaves stale state on the receiver.
+            if (networkHandle != null && proxy != null && state.wantsStreaming &&
+                proxy.activeLinks() <= 0
+            ) {
+                deferSrtlaPathUpdate(0)
+                true
+            } else {
+                updateSrtlaPathsInPlace()
+            }
         } else {
             updateRistPathInPlace(pathMask, networkHandle)
         }
+
+    private var srtlaPathRetry: Runnable? = null
+
+    private fun deferSrtlaPathUpdate(attempt: Int) {
+        srtlaPathRetry?.let(mainHandler::removeCallbacks)
+        val retry = Runnable {
+            srtlaPathRetry = null
+            if (state.transportMode != TransportMode.SRTLA || !state.wantsStreaming) return@Runnable
+            if (srtlaProxy?.activeLinks()?.let { it > 0 } == true && updateSrtlaPathsInPlace()) return@Runnable
+            if (attempt < SRTLA_PATH_RETRY_LIMIT) {
+                deferSrtlaPathUpdate(attempt + 1)
+            } else {
+                connectNow("SRTLA path update not accepted")
+            }
+        }
+        srtlaPathRetry = retry
+        StreamDiagnostics.append(this, "SRTLA path update deferred | attempt=$attempt", durable = true)
+        mainHandler.postDelayed(retry, SRTLA_PATH_RETRY_MS)
+    }
 
     private fun updateSrtlaPathsInPlace(): Boolean {
         if (state.transportMode != TransportMode.SRTLA || !state.wantsStreaming) return false
@@ -546,7 +577,14 @@ class StreamingService : Service(), ConnectChecker {
                 "sim=${cellular?.networkHandle ?: 0L} links=${proxy.uplinkCount} updated=$updated",
             durable = true,
         )
+        if (updated) requestKeyframeAfterPathChange()
         return updated
+    }
+
+    private fun requestKeyframeAfterPathChange() {
+        // Packets in flight on a lost or new path can corrupt P frames until the next keyframe.
+        runCatching { stream.requestKeyframe() }
+            .onFailure { Log.w(TAG, "Keyframe request after path change failed", it) }
     }
 
     private fun updateRistPathInPlace(pathMask: Int, networkHandle: Long?): Boolean {
@@ -570,6 +608,7 @@ class StreamingService : Service(), ConnectChecker {
             "RIST live path update | path=$pathMask handle=${networkHandle ?: 0L} updated=$updated",
             durable = true,
         )
+        if (updated) requestKeyframeAfterPathChange()
         if (updated && networkHandle == null) {
             state = if (pathMask == 1) state.copy(wifiTxRate = null) else state.copy(simTxRate = null)
             publishState()
@@ -1538,6 +1577,8 @@ class StreamingService : Service(), ConnectChecker {
         }
 
         retryRunnable = null
+        srtlaPathRetry?.let { mainHandler.removeCallbacks(it) }
+        srtlaPathRetry = null
     }
 
     fun adjustVideoBitrateKbps(deltaKbps: Int): Boolean {

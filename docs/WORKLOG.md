@@ -390,3 +390,8 @@ For each project task, add a dated entry describing repository changes, Nano hos
 - Remote test control only works on home Wi-Fi diagnostic. It needs a control route that works when the phone is off Wi-Fi (SIM only), so Wi-Fi-loss and SIM-only failover can be tested and observed. Not yet designed. Any route must keep the pairing and short-lived session protections.
 - SRTLA startup race: the cellular callback aborts the first attempt and leaves stale receiver state, so the retry hangs until the receiver stack is restarted.
 - Confirm the preview-goes-black-after-backgrounding fix using the new `app_ui` status and preview events.
+
+## 2027-01-01 SRTLA SIM off/on and first tuning changes
+
+- SRTLA SIM off/on (1080p60, background, new build): stayed on Wi-Fi at 60 FPS with no restart, SIM rejoined to 2/2 within about 5 s. The recording had 100 timestamp gaps (longest 169 ms) and decode errors near the drop (about 20-59 s), an unexplained cluster at 67-71 s, and at the return (282-283 s). RIST in the same test had a longest gap of 50 ms and errors only in the first 8 s.
+- Changes for the next build: a live path add while the SRTLA sender has no active link yet is retried every second for up to 8 s before falling back to a restart (the native update is rejected at 0 active links, which caused the aborted first attempt and stale receiver state); both transports request a keyframe after a successful live path update to shorten decode damage. Not yet validated on device.
