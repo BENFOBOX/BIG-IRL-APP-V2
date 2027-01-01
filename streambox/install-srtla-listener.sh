@@ -44,7 +44,7 @@ User=nobody
 NoNewPrivileges=true"
 
 write_unit bigirl-srtla-srt "BIG IRL SRTLA SRT listener" \
-"ExecStart=/usr/local/bin/srt-live-transmit -a:yes srt://127.0.0.1:19003?mode=listener udp://127.0.0.1:11002
+"ExecStart=/usr/local/bin/srt-live-transmit -a:yes srt://127.0.0.1:19003?mode=listener&latency=2000 udp://127.0.0.1:11002
 User=nobody
 NoNewPrivileges=true"
 
