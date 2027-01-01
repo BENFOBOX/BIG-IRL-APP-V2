@@ -5,6 +5,7 @@ import argparse
 import hmac
 import json
 import os
+import re
 import secrets
 import ssl
 import time
@@ -146,11 +147,49 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(200, {"ok": True})
 
 
+RECORDINGS = Path.home() / "bigirl-recordings"
+SAFE_NOTE = re.compile(r"[^a-z0-9]+")
+
+
+def label_recording(parser, explicit_note):
+    """Renames the newest unlabelled recording after the last queued test."""
+    info_path = HOME / "last-test.json"
+    if not info_path.exists():
+        parser.error("No queued test to label")
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    candidates = sorted(
+        (p for p in RECORDINGS.glob("bigirl-*.ts")
+         if "--" not in p.name and p.stat().st_mtime >= info["queued_at"]),
+        key=lambda p: p.stat().st_mtime,
+    )
+    if not candidates:
+        parser.error("No unlabelled recording from the last test")
+    source = candidates[-1]
+    note = SAFE_NOTE.sub("-", (explicit_note or info.get("note") or "").lower()).strip("-")
+    parts = [
+        info["mode"].replace("_", "-"),
+        info["profile"].lower().replace("_", "-"),
+        "target{}kbps".format(info["bitrate_kbps"]),
+        "{}s".format(info["duration_seconds"]),
+    ]
+    if info.get("srtla_latency_ms"):
+        parts.append("latency{}ms".format(info["srtla_latency_ms"]))
+    if note:
+        parts.append(note)
+    name = source.name[:-3]
+    if info["mode"].startswith("srtla"):
+        name = name.replace("bigirl-rist-", "bigirl-srtla-", 1)
+    target = source.with_name("{}--{}.ts".format(name, "--".join(parts)))
+    source.rename(target)
+    print(target.name)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=(
-        "serve", "queue", "configure", "source", "torch", "stop", "bitrate", "status",
+        "serve", "queue", "configure", "source", "torch", "stop", "bitrate", "status", "label",
     ))
+    parser.add_argument("--note", help="Short description such as sim-off-on; used in the recording name")
     parser.add_argument("--bind", default="100.68.249.56")
     parser.add_argument("--port", type=int, default=8091)
     parser.add_argument("--mode", choices=TRANSPORT_MODES)
@@ -176,6 +215,11 @@ def main():
     ):
         parser.error("Test destination, offline grace and tuning are only valid when queueing a test")
     os.umask(0o077)
+    if args.note is not None and args.action not in ("queue", "label"):
+        parser.error("--note is only valid when queueing or labelling a test")
+    if args.action == "label":
+        label_recording(parser, args.note)
+        return
     if args.action == "status":
         path = HOME / "status.json"
         print(path.read_text(encoding="utf-8") if path.exists() else "No phone status yet")
@@ -225,6 +269,14 @@ def main():
         if path.exists() and args.action != "stop":
             parser.error("A command is already queued")
         write_json(path, command)
+        if args.action == "queue":
+            write_json(HOME / "last-test.json", {
+                "mode": args.mode, "profile": args.profile,
+                "bitrate_kbps": args.bitrate_kbps,
+                "duration_seconds": args.duration_seconds,
+                "srtla_latency_ms": args.srtla_latency_ms,
+                "note": args.note or "", "queued_at": time.time(),
+            })
         print("Queued", command["id"])
         return
     server = HTTPServer((args.bind, args.port), Handler)

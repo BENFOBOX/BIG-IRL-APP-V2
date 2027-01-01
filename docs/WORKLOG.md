@@ -395,3 +395,7 @@ For each project task, add a dated entry describing repository changes, Nano hos
 
 - SRTLA SIM off/on (1080p60, background, new build): stayed on Wi-Fi at 60 FPS with no restart, SIM rejoined to 2/2 within about 5 s. The recording had 100 timestamp gaps (longest 169 ms) and decode errors near the drop (about 20-59 s), an unexplained cluster at 67-71 s, and at the return (282-283 s). RIST in the same test had a longest gap of 50 ms and errors only in the first 8 s.
 - Changes for the next build: a live path add while the SRTLA sender has no active link yet is retried every second for up to 8 s before falling back to a restart (the native update is rejected at 0 active links, which caused the aborted first attempt and stale receiver state); both transports request a keyframe after a successful live path update to shorten decode damage. Not yet validated on device.
+
+## Recording names
+
+Recordings from tests are now named after the test. `test-controller.py queue` accepts `--note` (for example `--note sim-off-on`) and stores the test parameters. After the test, `test-controller.py label` renames the newest unlabelled recording to `bigirl-<rist|srtla>-<timestamp>--<mode>--<profile>--target<kbps>kbps--<seconds>s[--latency<ms>ms][--<note>].ts`. Earlier recordings from 2026-12-31 and 2027-01-01 were renamed by hand to say what they were, including which ones did not give a clean result.
