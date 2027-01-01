@@ -384,3 +384,9 @@ For each project task, add a dated entry describing repository changes, Nano hos
 - SRTLA: a clean receiver connected at 2/2 and survived SIM off. An aborted first attempt (cellular callback at startup) left stale receiver state, and the retry hung until the receiver stack was restarted. Not yet fixed in the app.
 - The SIM-on result was lost because the 15 minute remote test session cap ended controller contact mid-test; the offline grace then stopped the stream. A running test now extends the session to its deadline plus 60 s.
 - Test status now reports `app_ui` (foreground, surface validity, preview attached) and `session_remaining_s`. Foreground, preview detach and re-attach fallback events are logged. The preview-goes-black-after-backgrounding bug is not yet confirmed fixed.
+
+## Upcoming fixes
+
+- Remote test control only works on home Wi-Fi diagnostic. It needs a control route that works when the phone is off Wi-Fi (SIM only), so Wi-Fi-loss and SIM-only failover can be tested and observed. Not yet designed. Any route must keep the pairing and short-lived session protections.
+- SRTLA startup race: the cellular callback aborts the first attempt and leaves stale receiver state, so the retry hangs until the receiver stack is restarted.
+- Confirm the preview-goes-black-after-backgrounding fix using the new `app_ui` status and preview events.
