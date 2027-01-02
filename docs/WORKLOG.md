@@ -404,3 +404,7 @@ Recordings from tests are now named after the test. `test-controller.py queue` a
 
 - Preview stays black when the app returns from the background, even with the `3f385ad` 700 ms re-attach fallback. Rotating the phone brings it back, so a fresh SurfaceView surface attaches correctly and the resume path does not. Next step: capture the `app foreground`, `preview detached` and `preview re-attach fallback` events right after a background return (the phone's event buffer had scrolled past them), then attach on `surfaceChanged` or after a fresh `prepare` when the stream is already running.
 - SRTLA start still hits the deferred-update fallback: the first live path update was retried 8 times and then fell back to `connectNow` at session start (2027-01-01 23:59:24). The test still connected to 2/2 links.
+
+## Test HUD videos (2027-01-02)
+
+`streambox/test-sampler.py OUT.jsonl --seconds N` logs the phone's status once a second while a test runs (start it just before queueing). `streambox/render-hud.py RECORDING SAMPLES.jsonl [--offset S]` then writes `<recording>--hud.mp4` with a HUD: Wi-Fi and SIM up/down (green/red) with per-path kbps, RTT and loss, sending versus target kbps, FPS, link count, app foreground/background and the status message. The original recording is left untouched. Alignment comes from the recording's filename timestamp and is approximate (about a second); use `--offset` to nudge it. Checked on a 10 s clip with synthetic samples; not yet used on a real test.
