@@ -22,3 +22,7 @@ Planned for a later control-panel patch:
 - protect audio bitrate and avoid resolution changes during brief network dips.
 
 The first implementation should use RootEncoder's runtime bitrate control and keep resolution/FPS fixed during a live session. Resolution or codec-profile changes should remain stop/reprepare operations unless tested safe on the target handset.
+
+## Continuity requirement (2027-01-02)
+
+Viewers must never see stutter. Target design, layered from short to long outages: bonded links; fast-down/slow-up adaptive bitrate with a low floor and audio budget kept separate (BELABOX floor 300 kbps, Moblin 250 kbps); a 2000 ms latency buffer; and a Nano relay that feeds the platform through a buffer and switches to a BRB/low scene with live audio when video ingest drops (the NOALBS pattern). No source verified automatic audio-only switching or audio packet priority over RIST/MPEG-TS, so that needs testing here. Stutter is judged from recording gap and decode-error counts.
