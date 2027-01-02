@@ -26,3 +26,19 @@ The first implementation should use RootEncoder's runtime bitrate control and ke
 ## Continuity requirement (2027-01-02)
 
 Viewers must never see stutter. Target design, layered from short to long outages: bonded links; fast-down/slow-up adaptive bitrate with a low floor and audio budget kept separate (BELABOX floor 300 kbps, Moblin 250 kbps); a 2000 ms latency buffer; and a Nano relay that feeds the platform through a buffer and switches to a BRB/low scene with live audio when video ingest drops (the NOALBS pattern). No source verified automatic audio-only switching or audio packet priority over RIST/MPEG-TS, so that needs testing here. Stutter is judged from recording gap and decode-error counts.
+
+## Next APK checklist (2027-01-02)
+
+App changes still to make (the current build is `aae9579`; nothing below is in it):
+
+1. Preview stays black after returning from the background (rotation fixes it). Re-attach on resume; see WORKLOG.
+2. SRTLA start-up race: the first live path update is deferred 8 times, then falls back to a restart at session start.
+3. Keep foreground, preview and surface events in the status report after they scroll out of the phone's event buffer, so the preview bug can be diagnosed from a test.
+4. Adaptive bitrate: move it out of the debug build, start high and step down fast on loss. Lift the 8000 kbps RIST ceiling so 10000-12000 kbps can be tested. Log bitrate over time in test status.
+5. Check the SRTLA bonded adaptive controller, which has not been tested.
+6. Off-Wi-Fi control route so Wi-Fi-loss and SIM-only tests can be run (see WORKLOG).
+7. Stutter tests: judge by gap and decode-error counts at 6000 and 8000 kbps.
+8. Confirm the 2000 ms SRTLA latency on the app side, and whether the app should send its own `latency=`.
+9. RIST start-of-recording decode errors in the first 8 s.
+
+Nano-side items (no APK needed): relay with buffer and BRB/audio fallback, Nano-to-Twitch relay, and a tidy-up of recording names done by the controller (`label`).
