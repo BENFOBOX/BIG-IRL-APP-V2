@@ -24,6 +24,7 @@ import android.os.SystemClock
 import android.view.SurfaceView
 import androidx.core.app.NotificationCompat
 import com.pedro.common.ConnectChecker
+import com.pedro.encoder.input.gl.render.filters.`object`.TextFilterRender
 import com.pedro.encoder.input.sources.video.Camera2Source
 import com.pedro.encoder.input.sources.video.VideoFileSource
 import com.pedro.encoder.input.sources.audio.MicrophoneSource
@@ -157,6 +158,7 @@ class StreamingService : Service(), ConnectChecker {
         private const val SRTLA_POLL_INTERVAL_MS = 500L
         private const val SRTLA_PATH_RETRY_MS = 1_000L
         private const val SRTLA_PATH_RETRY_LIMIT = 8
+        private const val HUD_TEXT_SIZE = 28f
         private const val SRTLA_LINK_TIMEOUT_MS = 15_000L
         private const val STREAMBOX_SESSION_BASE_URL =
             "http://100.68.249.56:8082/session"
@@ -1096,6 +1098,33 @@ class StreamingService : Service(), ConnectChecker {
         }
         updateMessage("${mode.label} selected")
         return true
+    }
+
+    private var hudFilter: TextFilterRender? = null
+    private var hudStream: StreamBase? = null
+
+    // Draws test status text onto the encoded video, so it appears in the stream and the recording.
+    fun setStreamHud(text: String?, color: Int) {
+        mainHandler.post {
+            runCatching {
+                val glInterface = stream.getGlInterface()
+                if (hudStream !== stream) {
+                    hudFilter = null
+                    hudStream = stream
+                }
+                val existing = hudFilter
+                if (text == null) {
+                    if (existing != null) glInterface.removeFilter(existing)
+                    hudFilter = null
+                    return@runCatching
+                }
+                val filter = existing ?: TextFilterRender().also {
+                    glInterface.addFilter(it)
+                    hudFilter = it
+                }
+                filter.setText(text, HUD_TEXT_SIZE, color)
+            }.onFailure { Log.w(TAG, "Could not update the stream HUD", it) }
+        }
     }
 
     fun detachPreview() {

@@ -39,7 +39,7 @@ def valid_command(command):
                 and command.get("source") in ("camera", "test_video")
             )
             or (
-                command.get("mode") == "torch"
+                command.get("mode") in ("torch", "hud")
                 and type(command.get("enabled")) is bool
             )
             or (
@@ -187,7 +187,7 @@ def label_recording(parser, explicit_note):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=(
-        "serve", "queue", "configure", "source", "torch", "stop", "bitrate", "status", "label",
+        "serve", "queue", "configure", "source", "torch", "hud", "stop", "bitrate", "status", "label",
     ))
     parser.add_argument("--note", help="Short description such as sim-off-on; used in the recording name")
     parser.add_argument("--bind", default="100.68.249.56")
@@ -203,6 +203,7 @@ def main():
     parser.add_argument("--unlimited-source-fps", action="store_true")
     parser.add_argument("--source", choices=("camera", "test_video"))
     parser.add_argument("--torch", choices=("on", "off"))
+    parser.add_argument("--hud", choices=("on", "off"))
     parser.add_argument("--adaptive", action="store_true")
     parser.add_argument("--rist-rtt-drop-ms", type=int)
     parser.add_argument("--srtla-latency-ms", type=int)
@@ -224,7 +225,7 @@ def main():
         path = HOME / "status.json"
         print(path.read_text(encoding="utf-8") if path.exists() else "No phone status yet")
         return
-    if args.action in ("queue", "configure", "source", "torch", "stop", "bitrate"):
+    if args.action in ("queue", "configure", "source", "torch", "hud", "stop", "bitrate"):
         status_path = HOME / "status.json"
         if not status_path.exists():
             parser.error("No active paired phone")
@@ -240,7 +241,7 @@ def main():
         command = {
             "id": secrets.token_hex(8),
             "session": status["session"],
-            "mode": args.action if args.action in ("configure", "source", "torch", "stop", "bitrate") else args.mode,
+            "mode": args.action if args.action in ("configure", "source", "torch", "hud", "stop", "bitrate") else args.mode,
             "profile": args.profile,
             "bitrate_kbps": args.bitrate_kbps,
             "duration_seconds": args.duration_seconds,
@@ -257,8 +258,9 @@ def main():
             command["destination"] = args.destination
         elif args.action == "source":
             command["source"] = args.source
-        elif args.action == "torch":
-            command["enabled"] = {"on": True, "off": False}.get(args.torch)
+        elif args.action in ("torch", "hud"):
+            value = args.torch if args.action == "torch" else args.hud
+            command["enabled"] = {"on": True, "off": False}.get(value)
         if args.rist_rtt_drop_ms is not None:
             command["rist_rtt_drop_ms"] = args.rist_rtt_drop_ms
         if args.srtla_latency_ms is not None:

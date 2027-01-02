@@ -408,3 +408,7 @@ Recordings from tests are now named after the test. `test-controller.py queue` a
 ## Test HUD videos (2027-01-02)
 
 `streambox/test-sampler.py OUT.jsonl --seconds N` logs the phone's status once a second while a test runs (start it just before queueing). `streambox/render-hud.py RECORDING SAMPLES.jsonl [--offset S]` then writes `<recording>--hud.mp4` with a HUD: Wi-Fi and SIM up/down (green/red) with per-path kbps, RTT and loss, sending versus target kbps, FPS, link count, app foreground/background and the status message. The original recording is left untouched. Alignment comes from the recording's filename timestamp and is approximate (about a second); use `--offset` to nudge it. Checked on a 10 s clip with synthetic samples; not yet used on a real test.
+
+## Live HUD in the stream (2027-01-02, needs a new APK)
+
+The debug build now draws a one-line status HUD onto the video before encoding (RootEncoder `TextFilterRender`), so it is in the recording too, with no extra render step: `WIFI UP 1700k | SIM DOWN | 3400/3500k | 60fps | 1/2`. The text is green with both paths up, yellow with one, red with none. It is on by default in the debug build; `test-controller.py hud --hud off` (or `on`) toggles it, including during a stream. Unverified on a phone: this was written without a compile, so the Actions build must pass first, and the RootEncoder `setText`/`addFilter` calls and text size need checking on real video. `test-sampler.py` and `render-hud.py` remain for a post-render HUD with more detail.

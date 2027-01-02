@@ -97,6 +97,50 @@ internal class RemoteTestController(private val service: StreamingService) {
     private val srtlaFeedback = SrtlaFeedbackTracker()
     private var latestBondedFeedback = emptyList<BondedPathFeedback>()
     private var adaptiveWasStreaming = false
+    private var hudEnabled = true
+    private var lastHudMs = 0L
+
+    private fun hudUpdate(state: StreamingService.StreamState, now: Long) {
+        if (!hudEnabled || !state.isStreaming || now - lastHudMs < 1_000) return
+        lastHudMs = now
+        val wifiTx = freshPathTxRate(state.wifiTxRate, now)
+        val simTx = freshPathTxRate(state.simTxRate, now)
+        val wifiUp: Boolean
+        val simUp: Boolean
+        val links: Int
+        val total: Int
+        when {
+            state.transportMode.isRist -> {
+                wifiUp = state.ristPathMask and 1 != 0
+                simUp = state.ristPathMask and 2 != 0
+                links = state.ristLinksConnected
+                total = 2
+            }
+            state.transportMode.isSrtla -> {
+                links = state.srtlaLinksConnected
+                total = state.srtlaLinksTotal
+                wifiUp = links > 0 && (links >= total || (wifiTx ?: 0) > 0)
+                simUp = links > 0 && (links >= total || (simTx ?: 0) > 0)
+            }
+            else -> {
+                wifiUp = true
+                simUp = true
+                links = state.bondedLinksConnected
+                total = 2
+            }
+        }
+        val text = "WIFI ${if (wifiUp) "UP ${wifiTx ?: 0}k" else "DOWN"} | " +
+            "SIM ${if (simUp) "UP ${simTx ?: 0}k" else "DOWN"} | " +
+            "${state.bitrateKbps}/${state.requestedBitrateKbps}k | " +
+            "${service.currentEncoderFps() ?: -1}fps | $links/$total"
+        val color = when {
+            wifiUp && simUp -> android.graphics.Color.GREEN
+            wifiUp || simUp -> android.graphics.Color.YELLOW
+            else -> android.graphics.Color.RED
+        }
+        service.setStreamHud(text, color)
+    }
+
     private var lastBondedPollMs: Long? = null
     private var latestRistStats: RistSenderStats? = null
     private var ristRttDropMs: Int? = null
@@ -253,6 +297,7 @@ internal class RemoteTestController(private val service: StreamingService) {
                     }
                 }
                 val current = service.currentState()
+                hudUpdate(current, now)
                 if (ownsStream && current.isStreaming) {
                     adaptiveWasStreaming = true
                     adaptive?.tick(now)?.let { applyAdaptiveBitrate(it) }
@@ -382,6 +427,15 @@ internal class RemoteTestController(private val service: StreamingService) {
                                     "Video source updated"
                                 } else {
                                     "Rejected: streaming or source unavailable"
+                                }
+                            } else if (mode == "hud") {
+                                val desired = command.opt("enabled")
+                                status = if (desired is Boolean) {
+                                    hudEnabled = desired
+                                    if (!desired) service.setStreamHud(null, 0)
+                                    "HUD ${if (desired) "on" else "off"}"
+                                } else {
+                                    "Rejected: invalid HUD setting"
                                 }
                             } else if (mode == "torch") {
                                 val desired = command.opt("enabled")
