@@ -158,7 +158,10 @@ class StreamingService : Service(), ConnectChecker {
         private const val SRTLA_POLL_INTERVAL_MS = 500L
         private const val SRTLA_PATH_RETRY_MS = 1_000L
         private const val SRTLA_PATH_RETRY_LIMIT = 8
-        private const val HUD_TEXT_SIZE = 24f
+        private const val HUD_TEXT_SIZE = 30f
+        private const val HUD_FRAME_WIDTH_PX = 1080f
+        private const val HUD_FRAME_HEIGHT_PX = 1920f
+        private const val HUD_TOP_MARGIN_PCT = 3f
         private const val SRTLA_LINK_TIMEOUT_MS = 15_000L
         private const val STREAMBOX_SESSION_BASE_URL =
             "http://100.68.249.56:8082/session"
@@ -1100,29 +1103,42 @@ class StreamingService : Service(), ConnectChecker {
         return true
     }
 
-    private var hudFilter: TextFilterRender? = null
+    private val hudFilters = mutableListOf<TextFilterRender>()
     private var hudStream: StreamBase? = null
 
-    // Draws test status text onto the encoded video, so it appears in the stream and the recording.
-    fun setStreamHud(text: String?, color: Int) {
+    // Draws test status lines onto the encoded video, so they appear in the stream and the recording.
+    // A filter stretches its text bitmap over the whole frame unless it is scaled to the bitmap's size
+    // as a percentage of the (portrait) frame, so each line measures its own text.
+    fun setStreamHud(lines: List<String>?, color: Int) {
         mainHandler.post {
             runCatching {
                 val glInterface = stream.getGlInterface()
                 if (hudStream !== stream) {
-                    hudFilter = null
+                    hudFilters.clear()
                     hudStream = stream
                 }
-                val existing = hudFilter
-                if (text == null) {
-                    if (existing != null) glInterface.removeFilter(existing)
-                    hudFilter = null
+                if (lines == null || lines.isEmpty()) {
+                    hudFilters.forEach { glInterface.removeFilter(it) }
+                    hudFilters.clear()
                     return@runCatching
                 }
-                val filter = existing ?: TextFilterRender().also {
-                    glInterface.addFilter(it)
-                    hudFilter = it
+                while (hudFilters.size > lines.size) {
+                    glInterface.removeFilter(hudFilters.removeAt(hudFilters.lastIndex))
                 }
-                filter.setText(text, HUD_TEXT_SIZE, color)
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                paint.textSize = HUD_TEXT_SIZE
+                val lineHeight = paint.descent() - paint.ascent()
+                lines.forEachIndexed { index, line ->
+                    val filter = hudFilters.getOrNull(index) ?: TextFilterRender().also {
+                        glInterface.addFilter(it)
+                        hudFilters.add(it)
+                    }
+                    filter.setText(line, HUD_TEXT_SIZE, color)
+                    val widthPct = (paint.measureText(line) / HUD_FRAME_WIDTH_PX * 100f).coerceIn(1f, 100f)
+                    val heightPct = lineHeight / HUD_FRAME_HEIGHT_PX * 100f
+                    filter.setScale(widthPct, heightPct)
+                    filter.setPosition(0f, HUD_TOP_MARGIN_PCT + index * heightPct)
+                }
             }.onFailure { Log.w(TAG, "Could not update the stream HUD", it) }
         }
     }

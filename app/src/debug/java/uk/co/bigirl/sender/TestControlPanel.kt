@@ -142,19 +142,20 @@ internal class RemoteTestController(private val service: StreamingService) {
         fun rtt(feedback: BondedPathFeedback?) = feedback?.rttMs?.takeIf { it > 0 }?.toString() ?: "-"
         fun loss(feedback: BondedPathFeedback?) =
             feedback?.lossPermille?.let { "%.1f".format(it / 10.0) } ?: "-"
-        val text = "WIFI ${if (wifiUp) "UP ${wifiTx ?: 0}k" else "DOWN"} | " +
-            "SIM ${if (simUp) "UP ${simTx ?: 0}k" else "DOWN"} | " +
-            "${state.bitrateKbps}/${state.requestedBitrateKbps}k | " +
-            "${fps}fps | $links/$total | " +
+        val lines = listOf(
+            "WIFI ${if (wifiUp) "UP ${wifiTx ?: 0}k" else "DOWN"} | " +
+                "SIM ${if (simUp) "UP ${simTx ?: 0}k" else "DOWN"}",
+            "${state.bitrateKbps}/${state.requestedBitrateKbps}k | ${fps}fps | links $links/$total",
             "rtt ${rtt(wifiFeedback)}/${rtt(simFeedback)}ms | " +
-            "loss ${loss(wifiFeedback)}/${loss(simFeedback)}% | " +
-            "~drop $hudFrameShortfall"
+                "loss ${loss(wifiFeedback)}/${loss(simFeedback)}%",
+            "~drop $hudFrameShortfall",
+        )
         val color = when {
             wifiUp && simUp -> android.graphics.Color.GREEN
             wifiUp || simUp -> android.graphics.Color.YELLOW
             else -> android.graphics.Color.RED
         }
-        service.setStreamHud(text, color)
+        service.setStreamHud(lines, color)
     }
 
     private var lastBondedPollMs: Long? = null
