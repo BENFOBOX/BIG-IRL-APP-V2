@@ -399,3 +399,8 @@ For each project task, add a dated entry describing repository changes, Nano hos
 ## Recording names
 
 Recordings from tests are now named after the test. `test-controller.py queue` accepts `--note` (for example `--note sim-off-on`) and stores the test parameters. After the test, `test-controller.py label` renames the newest unlabelled recording to `bigirl-<rist|srtla>-<timestamp>--<mode>--<profile>--target<kbps>kbps--<seconds>s[--latency<ms>ms][--<note>].ts`. Earlier recordings from 2026-12-31 and 2027-01-01 were renamed by hand to say what they were, including which ones did not give a clean result.
+
+## Upcoming fixes (added 2027-01-02)
+
+- Preview stays black when the app returns from the background, even with the `3f385ad` 700 ms re-attach fallback. Rotating the phone brings it back, so a fresh SurfaceView surface attaches correctly and the resume path does not. Next step: capture the `app foreground`, `preview detached` and `preview re-attach fallback` events right after a background return (the phone's event buffer had scrolled past them), then attach on `surfaceChanged` or after a fresh `prepare` when the stream is already running.
+- SRTLA start still hits the deferred-update fallback: the first live path update was retried 8 times and then fell back to `connectNow` at session start (2027-01-01 23:59:24). The test still connected to 2/2 links.
