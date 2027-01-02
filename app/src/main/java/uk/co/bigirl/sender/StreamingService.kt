@@ -158,7 +158,7 @@ class StreamingService : Service(), ConnectChecker {
         private const val SRTLA_POLL_INTERVAL_MS = 500L
         private const val SRTLA_PATH_RETRY_MS = 1_000L
         private const val SRTLA_PATH_RETRY_LIMIT = 8
-        private const val HUD_TEXT_SIZE = 30f
+        private const val HUD_TEXT_SIZE = 44f
         private const val HUD_FRAME_WIDTH_PX = 1080f
         private const val HUD_FRAME_HEIGHT_PX = 1920f
         private const val HUD_TOP_MARGIN_PCT = 3f
@@ -1133,7 +1133,7 @@ class StreamingService : Service(), ConnectChecker {
                         glInterface.addFilter(it)
                         hudFilters.add(it)
                     }
-                    filter.setText(line, HUD_TEXT_SIZE, color)
+                    filter.setText(line, HUD_TEXT_SIZE, color, android.graphics.Color.argb(170, 0, 0, 0))
                     val widthPct = (paint.measureText(line) / HUD_FRAME_WIDTH_PX * 100f).coerceIn(1f, 100f)
                     val heightPct = lineHeight / HUD_FRAME_HEIGHT_PX * 100f
                     filter.setScale(widthPct, heightPct)
