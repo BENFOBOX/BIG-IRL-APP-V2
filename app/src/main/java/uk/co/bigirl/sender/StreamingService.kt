@@ -158,7 +158,7 @@ class StreamingService : Service(), ConnectChecker {
         private const val SRTLA_POLL_INTERVAL_MS = 500L
         private const val SRTLA_PATH_RETRY_MS = 1_000L
         private const val SRTLA_PATH_RETRY_LIMIT = 8
-        private const val HUD_TEXT_SIZE = 28f
+        private const val HUD_TEXT_SIZE = 24f
         private const val SRTLA_LINK_TIMEOUT_MS = 15_000L
         private const val STREAMBOX_SESSION_BASE_URL =
             "http://100.68.249.56:8082/session"

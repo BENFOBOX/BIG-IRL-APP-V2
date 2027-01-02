@@ -99,10 +99,20 @@ internal class RemoteTestController(private val service: StreamingService) {
     private var adaptiveWasStreaming = false
     private var hudEnabled = true
     private var lastHudMs = 0L
+    private var hudFrameShortfall = 0
 
     private fun hudUpdate(state: StreamingService.StreamState, now: Long) {
-        if (!hudEnabled || !state.isStreaming || now - lastHudMs < 1_000) return
+        if (!state.isStreaming) {
+            hudFrameShortfall = 0
+            return
+        }
+        if (!hudEnabled || now - lastHudMs < 1_000) return
         lastHudMs = now
+        val fps = service.currentEncoderFps() ?: -1
+        val expectedFps = if (state.profile.name.contains("60")) 60 else 30
+        if (fps in 0 until expectedFps) hudFrameShortfall += expectedFps - fps
+        val wifiFeedback = latestBondedFeedback.firstOrNull { it.pathMask == 1 }
+        val simFeedback = latestBondedFeedback.firstOrNull { it.pathMask == 2 }
         val wifiTx = freshPathTxRate(state.wifiTxRate, now)
         val simTx = freshPathTxRate(state.simTxRate, now)
         val wifiUp: Boolean
@@ -129,10 +139,16 @@ internal class RemoteTestController(private val service: StreamingService) {
                 total = 2
             }
         }
+        fun rtt(feedback: BondedPathFeedback?) = feedback?.rttMs?.takeIf { it > 0 }?.toString() ?: "-"
+        fun loss(feedback: BondedPathFeedback?) =
+            feedback?.lossPermille?.let { "%.1f".format(it / 10.0) } ?: "-"
         val text = "WIFI ${if (wifiUp) "UP ${wifiTx ?: 0}k" else "DOWN"} | " +
             "SIM ${if (simUp) "UP ${simTx ?: 0}k" else "DOWN"} | " +
             "${state.bitrateKbps}/${state.requestedBitrateKbps}k | " +
-            "${service.currentEncoderFps() ?: -1}fps | $links/$total"
+            "${fps}fps | $links/$total | " +
+            "rtt ${rtt(wifiFeedback)}/${rtt(simFeedback)}ms | " +
+            "loss ${loss(wifiFeedback)}/${loss(simFeedback)}% | " +
+            "~drop $hudFrameShortfall"
         val color = when {
             wifiUp && simUp -> android.graphics.Color.GREEN
             wifiUp || simUp -> android.graphics.Color.YELLOW

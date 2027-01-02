@@ -53,3 +53,5 @@ Viewers must always have continuity of what is happening. If quality has to fall
 4. Nano relay freeze guard: if video stops for a few seconds, switch to a still card with live audio; if audio also stops, switch to BRB (NOALBS pattern: LOW at 800 kbps or 2500 ms RTT confirmed over about 6 s).
 
 Pass/fail test: with a link removed, recordings show no audio gap and no video gap beyond a set limit. A frozen picture counts as a failure.
+
+HUD additions still to make (2027-01-02): audio level meter (tap the microphone PCM; also needed for the audio-last requirement), a true dropped-frame count (RootEncoder's counters are stubbed in `MpegTsStream`), RIST retransmit rate, send-buffer or queue depth, encoder bitrate versus actual sent bitrate, phone battery/temperature/thermal state, cellular signal (RSRP/RSRQ) and network type (4G/5G), GPS speed, and a marker for each link-change event.
