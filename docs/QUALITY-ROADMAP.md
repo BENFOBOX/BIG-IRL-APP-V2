@@ -42,3 +42,14 @@ App changes still to make (the current build is `aae9579`; nothing below is in i
 9. RIST start-of-recording decode errors in the first 8 s.
 
 Nano-side items (no APK needed): relay with buffer and BRB/audio fallback, Nano-to-Twitch relay, and a tidy-up of recording names done by the controller (`label`).
+
+## Never freeze, audio last (owner requirement, 2027-01-02)
+
+Viewers must always have continuity of what is happening. If quality has to fall, it falls; the last thing to go is clear audio so viewers can still hear the audience. Researched 2027-01-02 (LiveU, TVU, Dejero, Peplink/Haivision, BELABOX, Moblin, IRL Pro, NOALBS): none of them documents audio-over-video packet priority or automatic audio-only. LiveU/Dejero prioritise network paths, not audio packets. BELABOX/Moblin only lower video bitrate (floors 300/250 kbps) with a separate ~128 kbps audio encode. So this is our own design:
+
+1. Low video floor (about 250-300 kbps) with a separate audio encode (about 128 kbps) that is never reduced.
+2. Lower frame rate and resolution before the picture stalls.
+3. Protect audio on both links (FEC or duplicate audio packets); RIST/SRT give audio no priority.
+4. Nano relay freeze guard: if video stops for a few seconds, switch to a still card with live audio; if audio also stops, switch to BRB (NOALBS pattern: LOW at 800 kbps or 2500 ms RTT confirmed over about 6 s).
+
+Pass/fail test: with a link removed, recordings show no audio gap and no video gap beyond a set limit. A frozen picture counts as a failure.
